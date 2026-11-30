@@ -34,7 +34,9 @@ dependencies = [
   "numpy",
   "bluesky",
   "nslsii",
-  "ophyd-async[ca, pva]",
+  "ophyd-async",
+  "aioca>=2.0a4",
+  "p4p>=4.2.0",
   "rich>=15.0.0",
   "scikit-image>=0.26.0",
   "scipy>=1.17.1",
@@ -48,7 +50,7 @@ gui = [
     "bluesky-httpserver",
     "docstring-parser",
     "tiled[client]",
-    "bluesky-tiled-plugins",
+    "bluesky-tiled-plugins>=2.0.16",
     "matplotlib",
     "pyqtgraph",
     "qtpy",
@@ -59,7 +61,9 @@ gui = [
 
 [dependency-groups]
 dev = [
-    "ophyd-async[ca, pva, sim]>=0.17a2",
+    "ophyd-async>=0.17a2",
+    "aioca>=2.0a4",
+    "p4p>=4.2.0",
     "inflection",
     "import-linter",
     "numpydoc",

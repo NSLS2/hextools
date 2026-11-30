@@ -10,28 +10,22 @@ ipython = ">=9.16.1,<10"
 rich = ">=15.0.0,<16"
 pyyaml = ">=6.0.3,<7"
 numpy = ">=2.4.6,<3"
-# ophyd-async = ">=0.21.1,<0.22"
 scipy = ">=1.17.1,<2"
 scikit-image = ">=0.26.0,<0.27"
 h5netcdf = ">=1.8.1,<2"
 nexpy = ">=2.1.0,<3"
-# nslsii = ">=0.11.9,<0.12"
-bluesky-tiled-plugins = ">=2.0.13,<3"
+bluesky-tiled-plugins = ">=2.0.16,<3"
+nslsii = ">=0.13.0,<0.14"
+bluesky-base = ">=1.16.0,<2"
+ophyd-async = ">=0.21.4,<0.22"
 
 [pypi-dependencies]
 hextools = { path = ".", editable = true }
-nslsii = { git = "https://github.com/NSLS2/nslsii", rev = "main" }
-bluesky = { git = "https://github.com/bluesky/bluesky", rev = "main" }
-ophyd-async = { git = "https://github.com/jwlodek/ophyd-async", rev = "nd-process-fixes" }
 
-[feature.profile.dependencies]
-redis-json-dict = ">=0.2.2,<0.3"
-
-[feature.qs.pypi-dependencies]
+[feature.qs.dependencies]
 bluesky-queueserver = ">=0.0.25,<0.0.26"
 bluesky-queueserver-api = ">=0.0.13,<0.0.14"
 bluesky-httpserver = ">=0.0.12,<0.0.13"
-
 
 [feature.qs.tasks]
 # This section needs some development work to understand the best way to
@@ -42,6 +36,7 @@ qs-backend = "start-re-manager --profile-dir=."
 qs-server = "uvicorn --host localhost --port 60610 bluesky_httpserver.server:app"
 
 [feature.terminal.dependencies]
+redis-json-dict = ">=0.2.2,<0.3"
 matplotlib = ">=3.10.9,<4"
 qtpy = ">=2.4.3,<3"
 pyside6 = ">=6.9.0,<7"
@@ -142,20 +137,20 @@ args = [
 # Base environments
 default = { solve-group = "default" }
 # Everything needed to develop, test, and run the terminal and GUI in mock mode.
-dev = { features = ["profile", "terminal", "dev"], solve-group = "profile" }
-docs = { features = ["docs"], solve-group = "default" }
+dev = { features = ["default", "terminal", "dev"], solve-group = "terminal" }
+docs = { features = ["default", "docs"], solve-group = "docs" }
 
 # Profile environments (`terminal` also runs the GUI)
-terminal = {features = ["profile", "terminal"], solve-group = "profile"}
-qs = { features = ["profile", "qs"], solve-group = "profile" }
+terminal = {features = ["default", "terminal"], solve-group = "terminal"}
+qs = { features = ["default", "qs"], solve-group = "qs" }
 
 # Tiled webhook server that runs metadata exporters
-exporter = { features = ["exporter"], solve-group = "default" }
+exporter = { features = ["default", "exporter"], solve-group = "exporter" }
 
 # Python version specific environments for CI
-py311 = { features = ["dev", "terminal", "py311"], solve-group = "py311" }
-py312 = { features = ["dev", "terminal", "py312"], solve-group = "py312" }
-py313 = { features = ["dev", "terminal", "py313"], solve-group = "py313" }
+py311 = { features = ["default", "dev", "terminal", "py311"], solve-group = "py311" }
+py312 = { features = ["default", "dev", "terminal", "py312"], solve-group = "py312" }
+py313 = { features = ["default", "dev", "terminal", "py313"], solve-group = "py313" }
 
 [feature.dev.tasks.tests]
 # The GUI tests run separately (`gui-tests`), as in CI: in one process with the

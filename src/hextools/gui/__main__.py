@@ -409,7 +409,7 @@ class QtTabbedTechniqueSelector(QWidget):
         tabs.addTab(self._xrd, "XRD")
         self._available_devices = QtAvailableDevices(re_client)
         tabs.addTab(self._available_devices, "Available Devices")
-        execution_view = QtPlanExecutionView(re_client)
+        execution_view = QtPlanExecutionView(re_client, tiled_client)
         tabs.addTab(execution_view, "Plan Execution")
         self.scan_browser: QtScanBrowser | None = None
         if tiled_client is not None:

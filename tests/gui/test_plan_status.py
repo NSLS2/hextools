@@ -6,13 +6,18 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 pytest.importorskip("qtpy")
 
 import logging  # noqa: E402
+import time  # noqa: E402
 
 import bluesky.plan_stubs as bps  # noqa: E402
-from qtpy.QtWidgets import QApplication  # noqa: E402
+import bluesky.plans as bp  # noqa: E402
+from bluesky_tiled_plugins import TiledWriter  # noqa: E402
+from ophyd_async.sim import SimMotor  # noqa: E402
+from qtpy.QtWidgets import QApplication, QTableWidget  # noqa: E402
 
 from hextools.gui.plan_status import (  # noqa: E402
     QtPlanExecutionView,
     QtPlanLogView,
+    QtPlanProgressView,
     QtPlanStatus,
 )
 from hextools.gui.run_engine_clients import InProcessRunEngineClient  # noqa: E402
@@ -97,5 +102,38 @@ def test_log_view_keeps_every_plans_messages_under_its_call(RE):
         assert text.index("=== logging_plan(label='a') ===") < text.index("step a")
         assert text.index("step a") < text.index("=== logging_plan(label='b') ===")
         assert "step b" in text
+    finally:
+        view.close()
+
+
+def test_progress_view_streams_the_runs_table_and_plot_from_tiled(RE, tiled_client):
+    if QApplication.instance() is None:
+        QApplication([])
+    _, container = tiled_client
+    RE.subscribe(TiledWriter(container, batch_size=1))
+    motor, det = SimMotor(name="motor"), SimMotor(name="det")
+    view = QtPlanProgressView(container)
+    try:
+        RE(bp.scan([det], motor, 0, 2, 3))
+        deadline = time.monotonic() + 20
+        while time.monotonic() < deadline:
+            QApplication.processEvents()
+            if view.peaks is not None and "det" in view.peaks["max"]:
+                break
+            time.sleep(0.05)
+        assert view.peaks is not None and "det" in view.peaks["max"]
+        assert view._tables.count() == 1  # noqa: SLF001
+        assert view._tables.tabBar().isHidden()  # noqa: SLF001
+        table = view._tables.widget(0)  # noqa: SLF001
+        assert isinstance(table, QTableWidget)
+        assert table.rowCount() == 3
+        headers = [
+            item.text()
+            for i in range(table.columnCount())
+            if (item := table.horizontalHeaderItem(i)) is not None
+        ]
+        assert headers[:2] == ["seq_num", "time"]
+        assert {"motor", "det"} <= set(headers)
+        assert list(view._figures) == ["det vs motor"]  # noqa: SLF001
     finally:
         view.close()

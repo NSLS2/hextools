@@ -171,17 +171,25 @@ else:
     )
 
 tw = BufferingWrapper(
-    TiledWriter(tiled_writing_client, backup_directory=f"{TILED_BACKUP_ROOT}/sql")
+    # Write each event as it arrives so the GUI can stream it live; the default
+    # batches 200 events, so short scans would only show up once they finish.
+    TiledWriter(
+        tiled_writing_client,
+        backup_directory=f"{TILED_BACKUP_ROOT}/sql",
+        batch_size=1,
+    )
 )
 
 RE.subscribe(tw)
 
-# Subscribe the best effort callback, for its plots. The GUI's live table and plan
-# narration already cover what its table and heading would print.
-bec = BestEffortCallback()
-bec.disable_table()
-bec.disable_heading()
-RE.subscribe(bec)
+# If desired, subscribe to the best-effort callback,
+# and optionally disable any unwanted features.
+# bec = BestEffortCallback()
+# bec.disable_plots()
+# bec.disable_table()
+# bec.disable_heading()
+# bec.disable_baseline()
+# RE.subscribe(bec)
 
 # Keep track of last dark-flat scan UID
 # TODO: Consolidate these. Or better yet, create better way to access metadata
@@ -388,7 +396,3 @@ sd = bpp.SupplementalData(
     ]
 )
 RE.preprocessors.append(sd)
-
-# Disable bec printout of baseline readings
-# since it is kind of noisy
-bec.disable_baseline()

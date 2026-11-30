@@ -55,7 +55,7 @@ from hextools.gui.__main__ import launch_local_viewer  # noqa: E402
 from hextools.gui.device_progress_viewer import QtReWaitingHookMonitor  # noqa: E402
 from hextools.gui.live_re_md_viewer import QtProposalInfo  # noqa: E402
 from hextools.gui.misc import QtTabbedDetectorsWidget, QtWeatherWidget  # noqa: E402
-from hextools.gui.plan_status import QtLiveTable, QtPlanStatus  # noqa: E402
+from hextools.gui.plan_status import QtPlanProgressView, QtPlanStatus  # noqa: E402
 from hextools.gui.plan_widget import QtPlanWidget  # noqa: E402
 from hextools.gui.re_execution_controls import QtReExecutionControls  # noqa: E402
 from hextools.gui.shutter_status import QtShutterStatus  # noqa: E402
@@ -238,7 +238,7 @@ grab_annotated(
     [
         visible(execution, QGroupBox, lambda w: w.title() == "Current Plan"),
         execution_tabs.tabBar(),
-        visible(execution, QtLiveTable),
+        visible(execution, QtPlanProgressView),
     ],
 )
 

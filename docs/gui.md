@@ -171,7 +171,10 @@ controls in the top row.
 
 Shows the command for the current plan and three sub-tabs:
 
-- **Progress** — a live table of the data points collected so far.
+- **Progress** — what the best-effort callback would plot for each run,
+  streamed live from Tiled: a table of each data stream (tabs appear when a run
+  has several) and live plots, with peak statistics in `peaks` once the run
+  ends. Only shown when the GUI has a Tiled client.
 - **Debug** — every step the RunEngine takes, color-coded by level.
 - **Scan Browser** — search past runs in Tiled by type and date, inspect their
   metadata, and run actions on them (for example, analysing an alignment scan).
