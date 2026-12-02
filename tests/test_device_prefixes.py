@@ -42,7 +42,7 @@ def _string_first_args(path: Path) -> dict[str, str]:
 def _gui_camera_prefixes() -> dict[str, str]:
     """The ``(name, prefix)`` pairs the GUI builds its camera viewers from."""
     found = {}
-    for node in ast.walk(ast.parse((SRC / "gui/__main__.py").read_text())):
+    for node in ast.walk(ast.parse((SRC / "gui_config.py").read_text())):
         if (
             isinstance(node, ast.Tuple)
             and len(node.elts) == 2

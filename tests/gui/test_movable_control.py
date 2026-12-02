@@ -543,7 +543,14 @@ def test_toggling_batch_mode_keeps_the_group_size(app, RE, namespace):
 
 def test_slits_control_rejects_non_slits(app, RE, namespace):
     with pytest.raises(ValueError):
-        QtSlitsControl("motor", _client(RE, namespace))
+        QtSlitsControl(
+            "motor", _client(RE, namespace), slits_class="hextools.devices.slits.Slits"
+        )
+
+
+def test_slits_control_rejects_a_missing_device(app, RE, namespace):
+    with pytest.raises(ValueError):
+        QtSlitsControl("no_such_slits", _client(RE, namespace))
 
 
 @pytest.mark.parametrize(

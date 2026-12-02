@@ -19,7 +19,8 @@ from ophyd_async.sim import PatternGenerator, SimPointDetector  # noqa: E402
 from qtpy.QtCore import QCoreApplication, QEvent  # noqa: E402
 from qtpy.QtWidgets import QApplication  # noqa: E402
 
-import hextools.gui.__main__ as gui_main  # noqa: E402
+import hextools.gui.__main__ as hex_main  # noqa: E402
+import hextools.gui.window as gui_main  # noqa: E402
 import hextools.plans.edxd  # noqa: E402
 import hextools.plans.motors  # noqa: E402
 import hextools.plans.photon_delivery  # noqa: E402
@@ -288,9 +289,10 @@ def test_hex_gui_ends_ipython_on_close_unless_asked_to_keep_it(monkeypatch, argv
     )
     monkeypatch.setattr(sys, "argv", ["hex-gui", *argv])
 
-    gui_main.main()
+    hex_main.main()
 
     (config,) = configs
-    assert f"launch_local_viewer(end_ipython_on_close={end})" in (
-        config.InteractiveShellApp.exec_lines
+    launch = "launch_local_viewer('hextools.gui_config:HEX_SPEC',"
+    assert (
+        f"{launch} end_ipython_on_close={end})" in config.InteractiveShellApp.exec_lines
     )

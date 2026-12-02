@@ -303,26 +303,30 @@ and the GUI's Scan Browser find runs of a given kind. To add one:
 
 ## Adding a plan to the GUI
 
-The GUI lives in `src/hextools/gui/`. Each technique tab (Beamline, Tomography,
-EDXD, ...) is a class in `src/hextools/gui/__main__.py` with a column of plan
-tabs. Each plan tab is a `QtPlanWidget`, which builds its form from the plan's
+The generic GUI lives in `src/hextools/gui/`; HEX's configuration of it lives in
+`src/hextools/gui_config.py` (`HEX_SPEC`). Each technique tab (Beamline,
+Tomography, EDXD, ...) is a class in `gui_config.py` with a column of plan tabs.
+Each plan tab is a `QtPlanWidget`, which builds its form from the plan's
 signature, so adding a plan is usually one line.
 
 ### Adding a plan tab
 
-Import the plan at the top of `__main__.py` and add a tab to the technique's
-`plan_tabs`, e.g. in `QtTomographyView.__init__`:
+Make the plan available in the profile, then add a tab label and the plan's name
+to the technique's plan tabs in `gui_config.py`, e.g. in
+`QtTomographyView.__init__`:
 
 ```python
-from hextools.plans.tomography.survey import height_survey
-
-...
-plan_tabs.addTab(QtPlanWidget(re_client, tomo_flyscan), "Flyscan")
-plan_tabs.addTab(QtPlanWidget(re_client, height_survey), "Height Survey")
+plan_tabs = _plan_tabs(
+    re_client,
+    {
+        "Flyscan": "tomo_flyscan",
+        "Height Survey": "height_survey",
+    },
+)
 ```
 
-`QtPlanWidget(re_client, plan, title=None)` takes the RunEngine (in-process
-mode) or Queue Server client, and the plan function. The form's title defaults
+`QtPlanWidget(re_client, plan, title=None)` takes the RunEngine client and the
+plan's name in the client's plan catalog. The form's title defaults
 to the function name in title case; pass `title=` to override it.
 
 When the user presses **Run Now**, the widget:
@@ -376,8 +380,8 @@ def move_motor(motor: AsyncEpicsMotor, value: float, timeout: float | None = Non
 
 ### Adding a technique tab
 
-To add a new technique, create a view class next to the existing ones and add
-it to `QtTabbedTechniqueSelector`:
+To add a new technique, create a view class in `gui_config.py` next to the
+existing ones and add it to `HEX_SPEC.techniques`:
 
 ```python
 class QtImagingView(QWidget):
@@ -401,11 +405,13 @@ class QtImagingView(QWidget):
         self.setLayout(vbox)
 ```
 
-and in `QtTabbedTechniqueSelector.__init__`:
+and in `HEX_SPEC`:
 
 ```python
-self._imaging = QtImagingView(self._re_client)
-tabs.addTab(self._imaging, "Imaging")
+techniques=(
+    ...,
+    Technique("Imaging", QtImagingView),
+),
 ```
 
 `QtTabbedDetectorsWidget.add_detector(name, prefix)` adds a live viewer for the
@@ -421,9 +427,14 @@ of several detectors.
 - **Scan Browser actions** — `QtScanBrowser.add_callback(spec, label, callback)`
   adds a button (and right-click action) for runs of a given spec. `callback`
   is called with the selected run's uid.
-- **Top-row widgets** — `QtTabbedTechniqueSelector.__init__` builds the shared
-  top row; add widgets to `controls`.
-- **Menus** — `QtDataAcquisitionWindow._build_menus`.
+- **Top-row widgets** — `QtTabbedTechniqueSelector.__init__` in
+  `gui/window.py` builds the shared top row; the spec supplies the shutters
+  (`shutter_controls`) and the proposal client (`proposal_client`).
+- **Menus** — `QtDataAcquisitionWindow._build_menus` in `gui/window.py`; the
+  View menu offers Beamline Status when the spec has `status_sections`.
+- **Another beamline** — a beamline package defines its own `GuiSpec`
+  (`hextools.gui.spec`) and launches the same window with
+  `hextools.gui.window.main("mybeamline.gui_config:SPEC")`.
 
 ## Updating the documentation
 
@@ -431,9 +442,13 @@ Generic GUI widgets must not import or branch on HEX device/plan identities,
 PVs, specialized labels/defaults, or beamline policy. Configure those through
 generic extension points; where none exists, defer the request. For example,
 `QtShutterStatus` takes explicit readbacks and a command-builder callback;
-`gui/hex_config.py` owns HEX discovery and manual-shutter settling policy.
-`QtPlanWidget` has no device-specific overrides. This is a blocking
-architectural boundary, not a feature-restoration mechanism.
+`hextools/gui_config.py` (outside `hextools.gui`) owns HEX discovery,
+manual-shutter settling policy, and everything else HEX-specific, and hands it
+to the window as `HEX_SPEC`. `QtPlanWidget` has no device-specific overrides.
+`tests/gui/test_gui_is_generic.py` checks the boundary: the generic modules
+import no beamline modules and embed no HEX identities, and a non-HEX spec
+builds the window without importing HEX code. This is a blocking architectural
+boundary, not a feature-restoration mechanism.
 
 The documentation is built with Sphinx and MyST Markdown from `docs/`. The GUI
 screenshots are generated, not taken by hand; regenerate them after changing

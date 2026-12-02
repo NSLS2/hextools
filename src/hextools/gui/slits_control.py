@@ -18,8 +18,6 @@ from qtpy.QtWidgets import (
 from hextools.gui.movable_group import QtMovableGroup
 from hextools.gui.run_engine_clients import RunEngineClient
 
-SLITS_CLASS = "hextools.devices.slits.Slits"
-
 # Gaps and centers drive the same blades, so each is its own batch group, as in
 # move_slits, which moves gaps before centers.
 # (title, ((attribute, label), ...))
@@ -66,6 +64,9 @@ class QtSlitsControl(QWidget):
         Initial tweak step for every motion.
     stacked : bool, optional
         Put the blades above the gap and center motions instead of beside them.
+    slits_class : str, optional
+        Qualified class name the device at ``path`` must have, as in the device
+        registry. Without it, any device at ``path`` is accepted.
     """
 
     def __init__(
@@ -76,14 +77,15 @@ class QtSlitsControl(QWidget):
         precision: int = 3,
         tweak: float = 0.1,
         stacked: bool = False,
+        slits_class: str | None = None,
         parent=None,
     ):
         super().__init__(parent)
         try:
             classes = re_client.device_registry.node(path).classes
-        except KeyError:
-            classes = ()
-        if SLITS_CLASS not in classes:
+        except KeyError as ex:
+            raise ValueError(f"No slits called {path!r}") from ex
+        if slits_class is not None and slits_class not in classes:
             raise ValueError(f"No slits called {path!r}")
 
         grid = QGridLayout()
@@ -135,7 +137,7 @@ class QtSlitsSelector(QWidget):
         Device name of each set of slits to its display title, in order.
     re_client : RunEngineClient
         Runs the moves, and describes and reads the slits.
-    stacked : bool, optional
+    stacked, slits_class : optional
         Passed to each :class:`QtSlitsControl`.
     """
 
@@ -144,11 +146,13 @@ class QtSlitsSelector(QWidget):
         slits: Mapping[str, str],
         re_client: RunEngineClient,
         stacked: bool = True,
+        slits_class: str | None = None,
         parent=None,
     ):
         super().__init__(parent)
         self._re_client = re_client
         self._stacked = stacked
+        self._slits_class = slits_class
         self.controls: dict[str, QtSlitsControl] = {}
 
         self._combo = QComboBox()
@@ -181,6 +185,7 @@ class QtSlitsSelector(QWidget):
                 self._re_client,
                 title=self._combo.itemText(index),
                 stacked=self._stacked,
+                slits_class=self._slits_class,
             )
             self.controls[path] = control
             self._pages.addWidget(control)

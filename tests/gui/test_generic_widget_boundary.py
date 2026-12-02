@@ -20,13 +20,13 @@ def test_generic_widgets_do_not_import_hex_policy(module):
     for node in ast.walk(tree):
         if isinstance(node, ast.ImportFrom):
             name = node.module or ""
-            assert name != "hextools.gui.hex_config"
+            assert name != "hextools.gui_config"
             assert not name.startswith("hextools.") or name.startswith(_GENERIC), (
                 f"{module} imports beamline policy from {name}"
             )
         elif isinstance(node, ast.Import):
             for alias in node.names:
-                assert alias.name != "hextools.gui.hex_config"
+                assert alias.name != "hextools.gui_config"
                 assert not alias.name.startswith("hextools.") or alias.name.startswith(
                     _GENERIC
                 )

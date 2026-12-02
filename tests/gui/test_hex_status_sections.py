@@ -25,14 +25,14 @@ from hextools.devices.slits import (  # noqa: E402
     Slits,
 )
 from hextools.gui import _ipython  # noqa: E402
-from hextools.gui.hex_config import (  # noqa: E402
+from hextools.gui.movable_group import QtMovableGroup  # noqa: E402
+from hextools.gui.run_engine_clients import InProcessRunEngineClient  # noqa: E402
+from hextools.gui.signal_status_group import QtBeamlineStatus  # noqa: E402
+from hextools.gui_config import (  # noqa: E402
     filter_rows,
     slits_entries,
     status_sections,
 )
-from hextools.gui.movable_group import QtMovableGroup  # noqa: E402
-from hextools.gui.run_engine_clients import InProcessRunEngineClient  # noqa: E402
-from hextools.gui.signal_status_group import QtBeamlineStatus  # noqa: E402
 from hextools.plans.photon_delivery import set_filters  # noqa: E402
 
 _CATALOG = PlanCatalog.from_namespace({"set_filters": set_filters})
