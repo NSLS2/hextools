@@ -106,14 +106,14 @@ class QtTabbedTechniqueSelector(QWidget):
         # shutters.
         controls = QHBoxLayout()
         controls.addWidget(QtWeatherWidget())
-        if proposal_client is None:
-            proposal_client = (
-                spec.proposal_client(re_client)
-                if spec.proposal_client is not None
-                else MockProposalClient()
-            )
-        assert proposal_client is not None
-        self.proposal_info = QtProposalInfo(re_client, proposal_client)
+        client: ProposalClient
+        if proposal_client is not None:
+            client = proposal_client
+        elif spec.proposal_client is not None:
+            client = spec.proposal_client(re_client)
+        else:
+            client = MockProposalClient()
+        self.proposal_info = QtProposalInfo(re_client, client)
         # Wide enough for long titles without stretching across a full screen.
         self.proposal_info.setMaximumWidth(800)
         # Spare width goes to the proposal first, then to the gap before shutters.

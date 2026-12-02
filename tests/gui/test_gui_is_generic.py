@@ -6,6 +6,7 @@ window with its own spec.
 """
 
 import ast
+import importlib.util
 import os
 import subprocess
 import sys
@@ -42,14 +43,56 @@ FORBIDDEN_STRINGS = (
 )
 
 
-def _hextools_imports(path: Path) -> set[str]:
-    names = set()
-    for node in ast.walk(ast.parse(path.read_text())):
-        if isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
-            names.add(node.module)
-        elif isinstance(node, ast.Import):
+def _package_for(path: Path) -> str:
+    """The package a module in ``hextools.gui`` belongs to, for relative imports."""
+    parts = path.relative_to(GUI_DIR).with_suffix("").parts
+    return ".".join(("hextools", "gui", *parts[:-1]))
+
+
+def _import_names(source: str, package: str) -> set[str]:
+    """Absolute, relative, and literal dynamic imports in ``source``."""
+    names: set[str] = set()
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.Import):
             names.update(alias.name for alias in node.names)
-    return {n for n in names if n == "hextools" or n.startswith("hextools.")}
+        elif isinstance(node, ast.ImportFrom):
+            if node.level:
+                base = importlib.util.resolve_name(
+                    "." * node.level + (node.module or ""), package
+                )
+                if node.module is None:
+                    names.update(f"{base}.{alias.name}" for alias in node.names)
+                else:
+                    names.add(base)
+            elif node.module:
+                names.add(node.module)
+        elif isinstance(node, ast.Call) and node.args:
+            first = node.args[0]
+            if not (isinstance(first, ast.Constant) and isinstance(first.value, str)):
+                continue
+            func = node.func
+            if isinstance(func, ast.Name) and func.id == "__import__":
+                names.add(first.value)
+            elif isinstance(func, ast.Attribute) and func.attr == "import_module":
+                value = first.value
+                if value.startswith("."):
+                    anchor = node.args[1] if len(node.args) > 1 else None
+                    if not (
+                        isinstance(anchor, ast.Constant)
+                        and isinstance(anchor.value, str)
+                    ):
+                        continue
+                    value = importlib.util.resolve_name(value, anchor.value)
+                names.add(value)
+    return names
+
+
+def _beamline_imports(source: str, package: str) -> list[str]:
+    return sorted(
+        name
+        for name in _import_names(source, package)
+        if (name == "hextools" or name.startswith("hextools.")) and not _allowed(name)
+    )
 
 
 def _allowed(name: str) -> bool:
@@ -60,8 +103,36 @@ def _allowed(name: str) -> bool:
     "path", GENERIC_MODULES, ids=lambda p: str(p.relative_to(GUI_DIR))
 )
 def test_generic_modules_import_no_beamline_modules(path: Path):
-    bad = sorted(n for n in _hextools_imports(path) if not _allowed(n))
+    bad = _beamline_imports(path.read_text(), _package_for(path))
     assert not bad, f"{path.name} imports beamline modules: {bad}"
+
+
+@pytest.mark.parametrize(
+    ("source", "package"),
+    [
+        ("from hextools.plans import xrd", "hextools.gui"),
+        ("from ..plans import xrd", "hextools.gui"),
+        ("from ...devices import slits", "hextools.gui.misc"),
+        ("from .. import gui_config", "hextools.gui"),
+        ("def f():\n    importlib.import_module('hextools.plans.xrd')", "hextools.gui"),
+        ("importlib.import_module('..profiles', 'hextools.gui')", "hextools.gui"),
+        ("__import__('hextools.devices.slits')", "hextools.gui"),
+    ],
+)
+def test_boundary_check_catches_absolute_relative_and_dynamic_imports(source, package):
+    assert _beamline_imports(source, package)
+
+
+@pytest.mark.parametrize(
+    ("source", "package"),
+    [
+        ("from . import plan_widget", "hextools.gui"),
+        ("from ..catalog.model import DeviceRegistry", "hextools.gui"),
+        ("importlib.import_module('hextools.gui.window')", "hextools.gui"),
+    ],
+)
+def test_boundary_check_allows_the_gui_and_its_shared_modules(source, package):
+    assert not _beamline_imports(source, package)
 
 
 @pytest.mark.parametrize(
