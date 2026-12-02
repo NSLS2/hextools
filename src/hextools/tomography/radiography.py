@@ -2,7 +2,6 @@
 
 import bluesky.preprocessors as bpp
 from bluesky import plan_stubs as bps
-from bluesky import plans as bp
 from ophyd_async.core import DetectorTrigger, TriggerInfo
 from ophyd_async.epics.adcore import ContAcqDetector, NDProcessFilterType
 from ophyd_async.epics.adkinetix import KinetixDetector
@@ -16,6 +15,7 @@ from hextools.photon_delivery_system.shutter import (
     ensure_shutter_closed,
     ensure_shutter_open,
 )
+from hextools.specs import RADIOGRAPH_V1
 from hextools.utils import ensure_available
 
 
@@ -138,42 +138,45 @@ def take_radiograph(
         # Attach additional metadata
         _md = {
             "plan_name": "take_radiograph",
+            "detectors": [det.name for det in detectors],
+            "num_points": 1,
+            "num_intervals": 0,
             "filter_type": filter_type.value,
+            "tiled_specs": [
+                {"name": RADIOGRAPH_V1.name, "version": RADIOGRAPH_V1.version}
+            ],
         }
         if sample_name is not None:
             _md["sample_name"] = sample_name
         if description is not None:
             _md["description"] = description
 
-        def _per_shot(dets, take_reading=None):
-            # prepare() arms externally triggered cameras, so it must run every shot
-            for det in dets:
+        @bpp.stage_decorator(detectors)
+        @bpp.run_decorator(md=_md)
+        def _acquire():
+            for det in detectors:
                 yield from bps.prepare(det, trigger_info, group="prepare")
             yield from bps.wait(group="prepare")
 
-            for det in dets:
-                yield from bps.trigger(det, group="trigger")
+            yield from bps.declare_stream(*detectors, name="primary")
+            yield from bps.kickoff_all(*detectors, wait=True)
 
-            # Trigger the pulse block in external trigger mode
             if external_trigger and bits is not None:
+                yield from bps.sleep(0.1)
                 yield from bps.mv(bits.b, True)
 
-            yield from bps.wait(group="trigger")
+            yield from bps.collect_while_completing(
+                detectors, detectors, flush_period=1, stream_name="primary"
+            )
 
             # PULSE1 fires on a rising edge, so drop BITS.B before the next shot
             if external_trigger and bits is not None:
                 yield from bps.mv(bits.b, False)
 
-            yield from bps.create("primary")
-            for det in dets:
-                yield from bps.read(det)
-            yield from bps.save()
-
-        # Each count is its own run, and its stage() makes prepare() open a new file
         for i in range(num_iterations):
             if i > 0:
                 yield from bps.sleep(time_gap)
-            yield from bp.count(detectors, num=1, per_shot=_per_shot, md=_md)
+            yield from _acquire()
 
     def _cleanup():
         yield from ensure_shutter_closed(photon_shutter, allow_actuation=True)
