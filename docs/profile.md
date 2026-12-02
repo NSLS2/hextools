@@ -25,6 +25,7 @@ from bluesky.run_engine import (
 )
 from bluesky.utils import ProgressBarManager
 from bluesky_tiled_plugins import TiledWriter
+
 ...
 ```
 
@@ -264,9 +265,9 @@ For example, `Filter(..., name="filter2")` exposes
 `filter2` directly in the session (`RE(bps.mv(filter2, ...))`).
 
 ```python
-    fs_window_cam.add_detector_logics(
-       PluginSignalDataLogic(fs_window_cam.driver, fs_window_stats.mean_value)
-    )
+fs_window_cam.add_detector_logics(
+    PluginSignalDataLogic(fs_window_cam.driver, fs_window_stats.mean_value)
+)
 ```
 
 Makes the fluorescence-screen camera also report its mean intensity as a
