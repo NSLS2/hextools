@@ -22,7 +22,10 @@ def test_edxd_runs_use_the_edxd_exporter(spec):
 
 
 def test_radiography_runs_use_the_radiography_exporter():
-    assert EXPORTERS[(RADIOGRAPH_V1.name, RADIOGRAPH_V1.version)] is export_radiography_to_h5
+    assert (
+        EXPORTERS[(RADIOGRAPH_V1.name, RADIOGRAPH_V1.version)]
+        is export_radiography_to_h5
+    )
 
 
 @pytest.mark.parametrize("lookup", [None, "run-uid", 42])
