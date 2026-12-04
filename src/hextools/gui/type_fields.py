@@ -10,9 +10,11 @@
 * a ``sequence`` of integers, numbers or strings gets one comma-separated text
   field; any other ``sequence`` gets growable rows, each a field of the item
   type, optionally with unique values (the default for devices): a dropdown row
-  then offers only what the other rows haven't chosen;
+  then offers only what the other rows haven't chosen. Multi-line items, such
+  as records, are each drawn in a box;
 * a ``tuple`` gets a field per item, a ``mapping`` growable key/value rows, and a
-  ``record`` a sub-form with a field per record field;
+  ``record`` a sub-form with a field per record field, marked by a bar along
+  its left;
 * a ``union`` offers a choice of its options, each with its own field, and an
   ``optional`` type is its inner field, left empty for None.
 
@@ -213,7 +215,9 @@ def _build(
         unique = inner.get("kind") == "device"
         return ListField(expr, re_client, required, unique=unique)
     if kind == "tuple":
-        fields = [build_field(item, re_client) for item in expr["items"]]
+        fields = [
+            build_field(item, re_client, required=required) for item in expr["items"]
+        ]
         if any(f is None for f in fields):
             return None
         return TupleField(expr, fields, required)  # type: ignore[arg-type]
@@ -316,9 +320,7 @@ class ScalarListField(TypeField):
         self.kind = _SCALAR_KINDS[expr["items"]["kind"]]
         self.unique = unique
         self.editor = QLineEdit()
-        noun = {int: "integers", float: "numbers", str: "values"}[self.kind]
-        need = "required" if required else "optional"
-        self.editor.setPlaceholderText(f"comma-separated {noun} ({need})")
+        self.editor.setPlaceholderText("required" if required else "optional")
         self.editor.textChanged.connect(lambda *_: self.changed.emit())
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -535,25 +537,16 @@ class _Rows(QWidget):
         self._containers: list[tuple[QWidget, QToolButton, QToolButton]] = []
         self._layout = QVBoxLayout(self)
         self._layout.setContentsMargins(0, 0, 0, 0)
-        self._layout.setSpacing(4)
+        self._layout.setSpacing(6)
         self.add_row()
 
     def add_row(self) -> QWidget:
         row = self._make_row()
         container = QWidget()
-        vbox = QVBoxLayout(container)
-        vbox.setContentsMargins(0, 0, 0, 0)
-        vbox.setSpacing(4)
-        if self.rows and getattr(row, "wide", False):
-            # Mark where one multi-line item, e.g. a record, ends and the next begins.
-            line = QFrame()
-            line.setFrameShape(QFrame.Shape.HLine)
-            line.setFrameShadow(QFrame.Shadow.Sunken)
-            vbox.addWidget(line)
-        hbox = QHBoxLayout()
+        hbox = QHBoxLayout(container)
+        hbox.setContentsMargins(0, 0, 0, 0)
         hbox.setSpacing(4)
-        vbox.addLayout(hbox)
-        hbox.addWidget(row, 1)
+        hbox.addWidget(_boxed(row) if getattr(row, "wide", False) else row, 1)
         plus, minus = QToolButton(), QToolButton()
         for button, text in ((plus, "+"), (minus, "\u2212")):
             button.setText(text)
@@ -615,8 +608,8 @@ class ListField(TypeField):
         Whether at least one item must be given.
     unique : bool, optional
         Whether items must differ. Dropdown rows then offer only what the
-        other rows haven't chosen, and a new row starts at the first of those
-        (as does the first row of a required list).
+        other rows haven't chosen. Rows start blank either way, so nothing is
+        chosen for the user.
     """
 
     wide = True
@@ -647,15 +640,8 @@ class ListField(TypeField):
 
     def _new_item(self) -> TypeField:
         field = _child_field(self.expr["items"], self._re_client)
-        if (
-            self.unique
-            and isinstance(field, ComboField)
-            and (self.rows_started or self.required)
-        ):
-            taken = self._chosen()
-            free = [v for v in field.choices if v not in taken]
-            if free:
-                field.set_value(free[0])
+        if isinstance(field, ComboField) and self.unique:
+            field.exclude(self._chosen())
         field.changed.connect(self._on_items_changed)
         return field
 
@@ -738,11 +724,13 @@ class TupleField(TypeField):
         super().__init__(expr, required, parent)
         self.items = list(fields)
         self.wide = any(f.wide for f in self.items)
-        layout = QHBoxLayout(self)
+        # Multi-line items, e.g. records, are boxed one above another.
+        layout = QVBoxLayout(self) if self.wide else QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(6 if self.wide else 4)
         for field in self.items:
             field.changed.connect(self.changed)
-            layout.addWidget(field)
+            layout.addWidget(_boxed(field) if self.wide else field)
 
     def refresh(self) -> None:
         for item in self.items:
@@ -797,6 +785,7 @@ class MappingField(TypeField):
         hbox.addWidget(key, 0, Qt.AlignmentFlag.AlignTop)
         hbox.addWidget(value, 1)
         entry.key, entry.field = key, value  # type: ignore[attr-defined]
+        entry.wide = value.wide  # type: ignore[attr-defined]
         return entry
 
     def refresh(self) -> None:
@@ -857,11 +846,23 @@ class RecordField(TypeField):
     ):
         super().__init__(expr, required, parent)
         self.fields = dict(fields)
+        self._defaults = {
+            f["name"]: form_value(f["default"])
+            for f in expr.get("fields", [])
+            if f.get("default", NO_DEFAULT) is not NO_DEFAULT
+        }
         for field in self.fields.values():
             field.changed.connect(self.changed)
-        layout = QVBoxLayout(self)
+        layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.addWidget(field_form(self.fields, _descriptions(expr), nested=True))
+        layout.setSpacing(8)
+        # A bar along the left marks which fields are the record's.
+        self.bar = QFrame()
+        self.bar.setObjectName("TypeFieldBar")
+        self.bar.setFrameShape(QFrame.Shape.VLine)
+        self.bar.setFixedWidth(2)
+        layout.addWidget(self.bar)
+        layout.addWidget(field_form(self.fields, _descriptions(expr), nested=True), 1)
 
     @classmethod
     def build(
@@ -906,15 +907,17 @@ class RecordField(TypeField):
         return RecordValue(self.expr["name"], values)
 
     def set_value(self, value: Any) -> None:
+        """Show ``value``'s fields; a field it lacks, or all if empty, its default."""
         if isinstance(value, RecordValue):
             value = value.fields
         for name, field in self.fields.items():
+            default = self._defaults.get(name, UNSET)
             if value is None or value is UNSET:
-                field.set_value(UNSET)
+                field.set_value(default)
             elif isinstance(value, Mapping):
-                field.set_value(value.get(name, UNSET))
+                field.set_value(value.get(name, default))
             else:
-                field.set_value(getattr(value, name, UNSET))
+                field.set_value(getattr(value, name, default))
 
 
 def _descriptions(expr: TypeExpr) -> dict[str, str]:
@@ -1008,7 +1011,14 @@ def _fits(expr: TypeExpr, value: Any) -> bool:
             _fits(expr["items"], v) for v in value
         )
     if kind == "record":
-        return isinstance(value, RecordValue | Mapping)
+        if isinstance(value, RecordValue):
+            return value.name == expr.get("name")
+        if not isinstance(value, Mapping):
+            return False
+        fields = expr.get("fields", [])
+        names = {f["name"] for f in fields}
+        required = {f["name"] for f in fields if f.get("required", True)}
+        return set(value) - {"$record"} <= names and required <= set(value)
     return type_mismatch(expr, value) is None
 
 
@@ -1040,6 +1050,19 @@ def _option_label(expr: TypeExpr) -> str:
 # -- Forms -----------------------------------------------------------------------------
 
 
+def _boxed(field: QWidget) -> QFrame:
+    """Draw a multi-line item, e.g. a list's record, in a box of its own."""
+    box = QFrame()
+    box.setObjectName("TypeFieldItem")
+    box.setFrameShape(QFrame.Shape.StyledPanel)
+    layout = QVBoxLayout(box)
+    layout.setContentsMargins(6, 6, 6, 6)
+    layout.addWidget(field)
+    if isinstance(field, RecordField):
+        field.bar.hide()  # The box already marks the record's fields.
+    return box
+
+
 def field_form(
     fields: Mapping[str, TypeField],
     descriptions: Mapping[str, str] | None = None,
@@ -1048,7 +1071,9 @@ def field_form(
     """Lay out named fields in order, one labelled row each.
 
     Labels of fields taller than a line, such as lists, sit at their first line.
-    A ``nested`` form, e.g. a record's, has no margins of its own.
+    A top-level form puts a line between fields and bolds their labels, so it is
+    clear where each starts and ends; a ``nested`` one, e.g. a record's, doesn't,
+    and has no margins of its own.
     """
     descriptions = descriptions or {}
     widget = QWidget()
@@ -1060,8 +1085,19 @@ def field_form(
     form.setHorizontalSpacing(12)
     form.setVerticalSpacing(6)
     form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
-    for name, field in fields.items():
+    for i, (name, field) in enumerate(fields.items()):
+        if i and not nested:
+            line = QFrame()
+            line.setObjectName("TypeFieldSeparator")
+            line.setFrameShape(QFrame.Shape.HLine)
+            line.setFrameShadow(QFrame.Shadow.Sunken)
+            form.addRow(line)
         label = QLabel(f"{field_label(name)}:")
+        if not nested:
+            label.setObjectName("TypeFieldParameter")
+            font = label.font()
+            font.setBold(True)
+            label.setFont(font)
         if field.wide:
             label.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
             # Line the label up with the text of the field's first row.

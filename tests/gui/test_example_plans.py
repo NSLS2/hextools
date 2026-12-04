@@ -24,9 +24,10 @@ def namespace(RE):
     with init_devices():
         det = SimPointDetector(PatternGenerator())
         motor = SimMotor()
+        motor2 = SimMotor()
     # As the profile star-imports them, records included.
     names = {name: getattr(examples, name) for name in examples.__all__}
-    return {"RE": RE, "det": det, "motor": motor, **names}
+    return {"RE": RE, "det": det, "motor": motor, "motor2": motor2, **names}
 
 
 @pytest.mark.parametrize("plan", _PLANS)
@@ -61,5 +62,26 @@ def test_a_filled_nested_form_runs_the_plan(namespace, monkeypatch, caplog):
         with caplog.at_level(logging.INFO, logger=examples.__name__):
             exec(call, namespace)
         assert "Exposure(time=0.5, frames=1, combine='Average')" in caplog.text
+    finally:
+        widget.close()
+
+
+def test_a_tuple_of_records_runs_the_plan(namespace, monkeypatch, caplog):
+    ran: list[str] = []
+    monkeypatch.setattr("hextools.gui._ipython.run_in_ipython", ran.append)
+    widget = QtPlanWidget(InProcessRunEngineClient(namespace), "example_tuples")
+    try:
+        widget.fields["bounding_box"].set_value([{"x": 0, "y": 0}, {"x": 1, "y": 2}])
+        widget.fields["waypoints"].set_value([(0.5, 0.5), (1.0, 1.5)])
+        widget.fields["motor_pair"].set_value(["motor", "motor2"])
+        widget._on_submit_clicked()
+        QApplication.processEvents()
+        (call,) = ran
+        assert "bounding_box=(Point(x=0.0, y=0.0), Point(x=1.0, y=2.0),)" in call
+        assert "window=" not in call
+
+        with caplog.at_level(logging.INFO, logger=examples.__name__):
+            exec(call, namespace)
+        assert "waypoints=[(0.5, 0.5), (1.0, 1.5)]" in caplog.text
     finally:
         widget.close()

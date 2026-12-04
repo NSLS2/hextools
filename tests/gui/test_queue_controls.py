@@ -153,7 +153,7 @@ def test_plan_form_adds_to_the_queue_and_runs_now_only_when_it_is_idle(
 def test_plan_form_shows_why_a_plan_was_not_queued(app, client):
     form = QtPlanWidget(client, "count")
     try:
-        form.set_values({"num": "lots"})
+        form.set_values({"detectors": [DeviceName("det")], "num": "lots"})
         form._queue_button.click()
         assert client.queue_get().items == ()
         assert "not a valid int" in form._status_label.text()

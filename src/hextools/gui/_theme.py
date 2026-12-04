@@ -128,6 +128,23 @@ QLabel#statusSectionHeader {{
 }}
 QLabel#statusFieldLabel {{ color: {TEXT_MUTED}; }}
 
+/* Generated plan forms (hextools.gui.type_fields). */
+QLabel#TypeFieldParameter {{ font-weight: 600; }}
+QFrame#TypeFieldSeparator {{
+    border: none;
+    background-color: {BORDER};
+    max-height: 1px;
+    min-height: 1px;
+}}
+QFrame#TypeFieldBar {{
+    border: none;
+    background-color: {BORDER_STRONG};
+}}
+QFrame#TypeFieldItem {{
+    border: 1px solid {BORDER_STRONG};
+    border-radius: 6px;
+}}
+
 QPushButton {{
     background-color: {TEAL};
     color: {ON_ACCENT};

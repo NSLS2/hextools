@@ -88,23 +88,23 @@ def test_unique_list_offers_each_row_only_unchosen_values(client):
     assert isinstance(field, ListField) and field.unique
     first = field.items[0]
     assert isinstance(first, DeviceField)
-    # A required list starts on a device, as the old device selector did.
-    assert first.value() is not UNSET
+    # Nothing is chosen for the user, even in a required list.
+    assert first.is_blank()
     first.set_value("det1")
     second = field.rows.add_row()
     assert isinstance(second, DeviceField)
-    # A new row starts on, and offers only, what the first hasn't chosen.
-    assert second.value() not in (UNSET, DeviceName("det1"))
+    assert second.is_blank()
+    # A row offers only what the others haven't chosen.
     assert second.combo.findData(DeviceName("det1")) == -1
-    assert first.combo.findData(second.value()) == -1
-    assert field.value() == [DeviceName("det1"), second.value()]
+    second.set_value("det2")
+    assert first.combo.findData(DeviceName("det2")) == -1
+    assert field.value() == [DeviceName("det1"), DeviceName("det2")]
 
 
 def test_unique_list_hides_plus_once_every_choice_is_taken(client):
     expr = {"kind": "sequence", "items": {"kind": "literal", "values": ["a", "b"]}}
     field = ListField(expr, client, required=True, unique=True)
-    field.rows.add_row()
-    assert field.value() == ["a", "b"]
+    field.set_value(["a", "b"])
     _, plus, _ = field.rows._containers[-1]
     assert plus.isHidden()
 
@@ -176,6 +176,23 @@ def test_required_choice_has_no_blank_entry(client):
     assert required.value() == "a"
     optional = build_field(expr, client, required=False)
     assert optional.value() is UNSET
+
+
+def test_tuple_of_records_and_partial_records_keep_defaults(client):
+    point = {
+        **_POINT,
+        "fields": [
+            *_POINT["fields"][:1],
+            {**_POINT["fields"][1], "default": "origin"},
+        ],
+    }
+    field = build_field({"kind": "tuple", "items": [point, point]}, client)
+    assert field.wide
+    field.set_value([{"x": 1.0}, {"x": 2.0, "label": "b"}])
+    assert field.value() == (
+        RecordValue("tests.Point", {"x": 1.0, "label": "origin"}),
+        RecordValue("tests.Point", {"x": 2.0, "label": "b"}),
+    )
 
 
 def test_tuple_and_mapping_fields(client):
