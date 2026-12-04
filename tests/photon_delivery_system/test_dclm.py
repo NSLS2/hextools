@@ -1,3 +1,5 @@
+import asyncio
+
 import bluesky.plan_stubs as bps
 import numpy as np
 import pytest
@@ -19,7 +21,8 @@ from hextools.devices.dclm import (
     DCLM,
     BeamMode,
 )
-from hextools.plans.photon_delivery import change_energy
+from hextools.plans import photon_delivery
+from hextools.plans.photon_delivery import change_beam_mode, change_energy
 
 
 @pytest.fixture
@@ -187,3 +190,44 @@ async def test_energy_derived_signal(RE: RunEngine, dclm: DCLM, energy: float):
 
     result = await dclm.energy.get_value()
     assert result == pytest.approx(energy)
+
+
+async def test_change_beam_mode_takes_a_device_and_mode_value(
+    RE: RunEngine, dclm: DCLM, monkeypatch
+):
+    shutter_moves = []
+
+    def record(name):
+        def plan(shutter, **kwargs):
+            shutter_moves.append((name, shutter))
+            yield from bps.null()
+
+        return plan
+
+    monkeypatch.setattr(photon_delivery, "ensure_shutter_closed", record("close"))
+    monkeypatch.setattr(photon_delivery, "ensure_shutter_open", record("open"))
+    fe_shutter = object()
+
+    RE(change_beam_mode(dclm, "White", fe_shutter=fe_shutter))  # type: ignore[arg-type]
+
+    assert await dclm.beam_mode.get_value() == BeamMode.WHITE
+    assert shutter_moves == [("close", fe_shutter), ("open", fe_shutter)]
+
+
+async def test_dclm_readings_give_beam_mode_then_energy(RE: RunEngine, dclm: DCLM):
+    updates: list[dict] = []
+    dclm.subscribe_reading(updates.append)
+    await asyncio.sleep(0.1)
+    assert list(updates[-1]) == [dclm.beam_mode.name, dclm.energy.name]
+    assert updates[-1][dclm.beam_mode.name]["value"] == BeamMode.MONOCHROMATIC
+
+    set_mock_value(dclm.xtal1_vertical_trans.user_readback, dclm.constants.xtal1_out)
+    set_mock_value(dclm.cooled_beam_stop.user_readback, dclm.constants.beam_stop_out)
+    await asyncio.sleep(0.1)
+    assert updates[-1][dclm.beam_mode.name]["value"] == BeamMode.WHITE
+
+    dclm.clear_sub(updates.append)
+    count = len(updates)
+    set_mock_value(dclm.xtal1_pitch.user_readback, 1.0)
+    await asyncio.sleep(0.1)
+    assert len(updates) == count

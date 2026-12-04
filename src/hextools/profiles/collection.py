@@ -15,7 +15,6 @@ from bluesky.plan_stubs import mv, mvr  # noqa: F401 - operator namespace
 from bluesky.run_engine import (
     RunEngine,
     autoawait_in_bluesky_event_loop,
-    call_in_bluesky_event_loop,  # noqa: F401 - operator namespace
 )
 from bluesky.utils import ProgressBarManager  # noqa: F401 - operator namespace
 from bluesky_tiled_plugins import BufferingWrapper, TiledWriter
@@ -23,7 +22,7 @@ from IPython.core.getipython import get_ipython
 from IPython.terminal.interactiveshell import TerminalInteractiveShell
 from nslsii.ophyd_async.providers import NSLS2PathProvider
 from nslsii.utils import ProposalIDPrompt, print_proposal_info, print_version_info
-from ophyd_async.core import init_devices, print_connection_status
+from ophyd_async.core import UUIDFilenameProvider, YMDPathProvider, init_devices, print_connection_status
 from ophyd_async.epics.adcore import (
     ADWriterFactory,
     NDStatsIO,
@@ -77,6 +76,8 @@ from hextools.plans.photon_delivery import *
 from hextools.plans.radiography import take_radiograph
 from hextools.plans.settings import (
     apply_device_settings,  # noqa: F401 - operator namespace
+    apply_device_settings_snapshot,  # noqa: F401 - operator namespace
+    set_mock_settings,
     store_device_settings,  # noqa: F401 - operator namespace
     store_device_settings_snapshot,  # noqa: F401 - operator namespace
 )
@@ -91,7 +92,6 @@ from hextools.utils import (
     reset_scan_id,  # noqa: F401 - operator namespace
     show_docs,  # noqa: F401 - operator namespace
 )
-from hextools.utils.path_providers import mock_path_provider
 
 # TODO: Enable mock customization via flags once
 # https://github.com/bluesky/ophyd-async/pull/1446 is merged
@@ -219,7 +219,7 @@ RE.subscribe(filename_provider.doc_callback)
 
 # Define our global default path provider for the beamline
 if is_running_in_ci():
-    path_provider = mock_path_provider(MOCK_DETECTOR_DATA_DIR)
+    path_provider = YMDPathProvider(UUIDFilenameProvider(), MOCK_DETECTOR_DATA_DIR)
 else:
     path_provider = NSLS2PathProvider(
         RE.md,
@@ -422,7 +422,7 @@ tomo_alignment_scan = partial(tomo_alignment_scan, rot_motor=rot_motor, **_shutt
 take_radiograph = partial(take_radiograph, panda=panda, **_shutters)
 
 # Photon delivery
-change_beam_mode = partial(change_beam_mode, dclm, fe_shutter)
+change_beam_mode = partial(change_beam_mode, fe_shutter=fe_shutter)
 change_energy = partial(change_energy, dclm, fs_window_cam)
 set_filters = partial(
     set_filters, filter1_upstream, filter1_downstream, filter2, fe_shutter
@@ -464,3 +464,8 @@ RE.preprocessors.append(sd)
 if is_running_in_ci():
     # The mock GeRM only counts diffraction while both shutters are open.
     germ._mock.set_shutters(fe_shutter, photon_shutter)  # noqa: SLF001
+    # Start the mock devices from the beamline's most recent settings.
+    try:
+        set_mock_settings()
+    except Exception:
+        logger.exception("Could not apply the most recent settings snapshot")

@@ -93,7 +93,8 @@ There are no device-specific overrides in `QtPlanWidget`.
 
 Live views of the visible-light cameras (sample camera, F-hutch camera,
 diamond window and fluorescence screen cameras), and plans to move motors,
-change the beam mode and change the energy.
+change the beam mode and change the energy. The **Change Beam Mode** tab shows
+the current mode; pick a new one from the drop-down, then press **Move**.
 
 ### Tomography
 

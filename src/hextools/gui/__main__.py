@@ -314,8 +314,8 @@ class QtBeamlineView(QWidget):
             QtPlanWidget(re_client, "set_fe_aperture"), "Frontend Aperture"
         )
         plan_tabs.addTab(self._filters_tab(re_client), "Filters")
+        plan_tabs.addTab(self._beam_mode_tab(re_client), "Change Beam Mode")
         for label, plan in {
-            "Change Beam Mode": "change_beam_mode",
             "Change Energy": "change_energy",
             "Reset Scan ID": "reset_scan_id",
             "Settings Snapshot": "store_device_settings_snapshot",
@@ -370,6 +370,33 @@ class QtBeamlineView(QWidget):
             vbox.addWidget(box)
         else:
             vbox.addWidget(QLabel("No filters found"))
+        vbox.addStretch(1)
+        return tab
+
+    @staticmethod
+    def _beam_mode_tab(re_client: RunEngineClient) -> QWidget:
+        """Live beam-mode control for the monochromator."""
+        from hextools.gui.movable_group import QtMovableGroup
+
+        tab = QWidget()
+        vbox = QVBoxLayout(tab)
+        if "monochromator" in re_client.device_registry:
+            box = QGroupBox("Monochromator")
+            box_layout = QVBoxLayout(box)
+            # Batch by default: a change moves the crystal and beam stop, and
+            # white beam closes the front-end shutter.
+            box_layout.addWidget(
+                QtMovableGroup(
+                    {"Beam Mode": "monochromator"},
+                    re_client,
+                    move_plan="change_beam_mode",
+                    tweak_plan=None,
+                    batch=True,
+                )
+            )
+            vbox.addWidget(box)
+        else:
+            vbox.addWidget(QLabel("No monochromator found"))
         vbox.addStretch(1)
         return tab
 

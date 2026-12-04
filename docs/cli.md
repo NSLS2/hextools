@@ -108,8 +108,8 @@ The double crystal Laue monochromator (`dclm`, also available as `mono` and
 `monochromator`) switches between white and monochromatic beam:
 
 ```python
-RE(change_beam_mode("White"))
-RE(change_beam_mode("Monochromatic"))
+RE(change_beam_mode(dclm, "White"))
+RE(change_beam_mode(dclm, "Monochromatic"))
 
 # Monochromatic mode only. auto_tune=True scans crystal 2 pitch to peak the
 # intensity on the fluorescence screen camera.

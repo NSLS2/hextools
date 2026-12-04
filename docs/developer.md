@@ -75,7 +75,7 @@ plan usable from the GUI with no extra work.
 
    ```python
    # src/hextools/profiles/collection.py
-   change_beam_mode = partial(change_beam_mode, dclm, fe_shutter)
+   change_energy = partial(change_energy, dclm, fs_window_cam)
    take_radiograph = partial(
        take_radiograph, panda=panda, fe_shutter=fe_shutter, photon_shutter=photon_shutter
    )

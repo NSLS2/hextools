@@ -329,17 +329,20 @@ def move_filters(*args: Filter | FilterPosition | str, fe_shutter: PPSShutter):
         yield from ensure_shutter_open(fe_shutter, allow_actuation=True, sleep_time=0)
 
 
-def change_beam_mode(dclm: DCLM, fe_shutter: Shutter, mode: BeamMode):
+def change_beam_mode(dclm: DCLM, mode: BeamMode, *, fe_shutter: Shutter):
     """Bluesky plan to change the beam mode of the DCLM.
+
+    Takes the ``device, value`` arguments of a move, so a movable control can
+    run it too.
 
     Parameters
     ----------
     dclm : DCLM
         The DCLM to control.
+    mode : BeamMode
+        The target beam mode for the DCLM, or its value (e.g. ``"White"``).
     fe_shutter : Shutter
         The front-end shutter, closed for white beam and reopened after.
-    mode : BeamMode
-        The target beam mode for the DCLM
     """
     current_mode = yield from bps.rd(dclm.beam_mode)
     if current_mode == mode:

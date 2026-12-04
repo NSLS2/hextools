@@ -145,13 +145,26 @@ class QtReWaitingHookMonitor(QWidget):
     ----------
     re_client : RunEngineClient
         The RunEngine whose progress stream is shown.
+    reserved_bars : int, optional
+        Number of progress bars to reserve space for even when fewer are shown,
+        so the window doesn't resize each time bars appear and disappear. More
+        bars than this still fit, growing the widget. 0 reserves none.
+        Default: 1.
     """
 
     # The client may call back from any thread; this queued signal hops to Qt's.
     signal_progress_update = Signal(object)
 
-    def __init__(self, re_client: RunEngineClient, parent: QWidget | None = None):
+    def __init__(
+        self,
+        re_client: RunEngineClient,
+        parent: QWidget | None = None,
+        *,
+        reserved_bars: int = 1,
+    ):
         super().__init__(parent)
+        if reserved_bars < 0:
+            raise ValueError(f"reserved_bars must be >= 0, not {reserved_bars}")
         self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
 
         # Maps device name -> _ReDeviceProgressBar
@@ -163,6 +176,17 @@ class QtReWaitingHookMonitor(QWidget):
         self._bars_layout.setAlignment(Qt.AlignmentFlag.AlignTop)
         bars_container = QWidget()
         bars_container.setLayout(self._bars_layout)
+        if reserved_bars:
+            # Measure a bar laid out like the real ones would be.
+            probe = _ReDeviceProgressBar("")
+            margins = self._bars_layout.contentsMargins()
+            bars_container.setMinimumHeight(
+                margins.top()
+                + margins.bottom()
+                + reserved_bars * probe.sizeHint().height()
+                + (reserved_bars - 1) * max(0, self._bars_layout.spacing())
+            )
+            probe.deleteLater()
 
         vbox = QVBoxLayout()
         vbox.addWidget(self._lb_status)

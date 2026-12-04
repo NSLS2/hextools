@@ -1,9 +1,12 @@
 """Double crystal Laue monochromator (DCLM) device and energy change plan."""
 
 import asyncio
+from collections.abc import Callable
 from dataclasses import dataclass
+from typing import Any
 
 import numpy as np
+from bluesky.protocols import Reading
 from ophyd_async.core import (
     AsyncMovable,
     StandardReadable,
@@ -75,10 +78,14 @@ class DCLM(StandardReadable, EpicsDevice, AsyncMovable[BeamMode]):
     -------
     set(value: BeamMode)
         Set the beam mode to either white or monochromatic.
+    subscribe_reading(function)
+        Call ``function`` with the beam mode and energy readings, in that
+        order, whenever either changes.
     """
 
     def __init__(self, prefix: str, name: str = ""):
         self.constants = DCLMConstants(**fetch_beamline_constants("monochromator"))
+        self._sub_forwarders: dict[Callable[..., None], Callable[..., None]] = {}
 
         self.xtal1_vertical_trans = AsyncEpicsMotor(prefix + "C1Y}Mtr")
         self.cooled_beam_stop = AsyncEpicsMotor(
@@ -133,6 +140,42 @@ class DCLM(StandardReadable, EpicsDevice, AsyncMovable[BeamMode]):
             self.xtal1_vertical_trans.stop(success=success),
             self.cooled_beam_stop.stop(success=success),
         )
+
+    def subscribe_reading(
+        self, function: Callable[[dict[str, Reading[Any]]], None]
+    ) -> None:
+        """Subscribe to changes in the beam mode and energy.
+
+        Parameters
+        ----------
+        function : Callable[[dict[str, Reading]], None]
+            Called with the beam mode and energy readings, keyed by their signal
+            names with the beam mode first, once both are known and whenever
+            either changes.
+        """
+        signals = (self.beam_mode, self.energy)
+        latest: dict[str, Reading[Any]] = {}
+
+        def _forward(readings: dict[str, Reading[Any]]) -> None:
+            latest.update(readings)
+            if all(signal.name in latest for signal in signals):
+                function({signal.name: latest[signal.name] for signal in signals})
+
+        self._sub_forwarders[function] = _forward
+        for signal in signals:
+            signal.subscribe_reading(_forward)
+
+    def clear_sub(self, function: Callable[[dict[str, Reading[Any]]], None]) -> None:
+        """Remove a subscription previously passed to `subscribe_reading`.
+
+        Parameters
+        ----------
+        function : Callable[[dict[str, Reading]], None]
+            The callback to remove.
+        """
+        forwarder = self._sub_forwarders.pop(function)
+        self.beam_mode.clear_sub(forwarder)
+        self.energy.clear_sub(forwarder)
 
 
 __all__ = ["BeamMode", "DCLM"]

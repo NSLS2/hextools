@@ -11,7 +11,7 @@ from qtpy.QtWidgets import QApplication, QComboBox  # noqa: E402
 
 from hextools.catalog.generate import type_expr  # noqa: E402
 from hextools.catalog.model import DeviceRegistry, PlanCatalog  # noqa: E402
-from hextools.devices.dclm import DCLM  # noqa: E402
+from hextools.devices.dclm import DCLM, BeamMode  # noqa: E402
 from hextools.devices.filters import (
     Filter,
     Filter1UpstreamPosition,
@@ -33,7 +33,7 @@ from hextools.gui.hex_config import (  # noqa: E402
 from hextools.gui.movable_group import QtMovableGroup  # noqa: E402
 from hextools.gui.run_engine_clients import InProcessRunEngineClient  # noqa: E402
 from hextools.gui.signal_status_group import QtBeamlineStatus  # noqa: E402
-from hextools.plans.photon_delivery import set_filters  # noqa: E402
+from hextools.plans.photon_delivery import change_beam_mode, set_filters  # noqa: E402
 
 _CATALOG = PlanCatalog.from_namespace({"set_filters": set_filters})
 
@@ -170,6 +170,40 @@ def test_filter_group_batches_material_settings_into_move_filters(monkeypatch):
             f"{list(Filter1UpstreamPosition)[1].value!r}, "
             f"filter2, {list(Filter2Position)[0].value!r}))"
         ]
+    finally:
+        group.close()
+        app.processEvents()
+
+
+def test_beam_mode_group_batches_the_mode_into_change_beam_mode(monkeypatch):
+    app = QApplication.instance() or QApplication([])
+    RE = RunEngine()
+    with init_devices(mock=True):
+        dclm = DCLM("M:", name="monochromator")
+    client = InProcessRunEngineClient(
+        {"monochromator": dclm, "change_beam_mode": change_beam_mode, "RE": RE}
+    )
+    assert "Subscribable" in client.device_registry.node("monochromator").protocols
+
+    commands: list[str] = []
+    monkeypatch.setattr(_ipython, "run_in_ipython", commands.append)
+    group = QtMovableGroup(
+        {"Beam Mode": "monochromator"},
+        client,
+        move_plan="change_beam_mode",
+        tweak_plan=None,
+        batch=True,
+    )
+    try:
+        (control,) = group.controls
+        assert control.label_widget is not None  # it has a readback
+        combo = control.findChild(QComboBox)
+        assert combo is not None
+        combo.activated.emit(combo.findData(BeamMode.WHITE.value))
+        assert commands == []  # staged, not moved
+        group._on_move_clicked()
+        app.processEvents()
+        assert commands == ["RE(change_beam_mode(monochromator, 'White'))"]
     finally:
         group.close()
         app.processEvents()
