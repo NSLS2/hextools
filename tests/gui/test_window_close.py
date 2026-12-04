@@ -128,6 +128,25 @@ def test_view_menu_opens_one_beamline_status_window(RE, det):
     _assert_torn_down(RE, det, before)
 
 
+def test_view_menu_opens_one_tomography_setup_window(RE, det):
+    before = _hooks(RE)
+    window = _open_window(RE)
+    action = next(
+        a for a in window.view_menu.actions() if a.text() == "Tomography Setup"
+    )
+
+    action.trigger()
+    setup = window._tomo_setup
+    action.trigger()
+
+    assert setup is not None and window._tomo_setup is setup
+    assert setup.isWindow() and setup.isVisible()
+    assert setup.parent() is None
+    window._qt_window.close()
+    assert not setup.isVisible()
+    _assert_torn_down(RE, det, before)
+
+
 def test_beamline_slits_tab_selects_between_slits(RE, det):
     before = _hooks(RE)
     with init_devices(mock=True):

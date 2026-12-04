@@ -46,7 +46,7 @@ pexpect = ">=4.9.0,<5"
 # Install the `gui` extra (bluesky-widgets, ntnda-qt-viewer, ...) in this env.
 [feature.terminal.pypi-dependencies]
 hextools = { path = ".", editable = true, extras = ["gui"] }
-ntnda-qt-viewer = { git = "https://github.com/jwlodek/ntnda-qt-viewer", rev = "main" }
+ntnda-qt-viewer = { git = "https://github.com/jwlodek/ntnda-qt-viewer", rev = "v0.0.5" }
 
 [feature.terminal.tasks.hex-gui]
 cmd = "python -m hextools.gui"

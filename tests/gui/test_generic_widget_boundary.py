@@ -10,7 +10,14 @@ _GENERIC = ("hextools.gui.", "hextools.log", "hextools.catalog")
 
 
 @pytest.mark.parametrize(
-    "module", ["plan_widget", "shutter_status", "run_engine_clients"]
+    "module",
+    [
+        "plan_widget",
+        "shutter_status",
+        "run_engine_clients",
+        "execute_plan_button",
+        "tomo_setup_view",
+    ],
 )
 def test_generic_widgets_do_not_import_hex_policy(module):
     source = (

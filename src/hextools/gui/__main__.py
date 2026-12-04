@@ -572,6 +572,7 @@ class QtDataAcquisitionWindow:
         self._qt_window.setStatusBar(self._status_bar)
 
         self._re_client = re_client
+        self._tiled_client = tiled_client
         # A label, not showMessage(): hovering menu items clears the status bar's
         # message.
         self._re_state_label = QLabel(self._re_state_text())
@@ -617,6 +618,8 @@ class QtDataAcquisitionWindow:
         self._re_state.stop()
         if self._beamline_status is not None:
             self._beamline_status.close()
+        if self._tomo_setup is not None:
+            self._tomo_setup.close()
         # WA_DeleteOnClose deletes the children without sending them closeEvent.
         for widget in self._qt_window.findChildren(QWidget):
             # Closing one widget can delete others (pyqtgraph deletes its viewport).
@@ -641,6 +644,9 @@ class QtDataAcquisitionWindow:
         beamline_status = self.view_menu.addAction("Beamline Status")
         beamline_status.triggered.connect(self._on_show_beamline_status)
         self._beamline_status: QtBeamlineStatus | None = None
+        tomo_setup = self.view_menu.addAction("Tomography Setup")
+        tomo_setup.triggered.connect(self._on_show_tomo_setup)
+        self._tomo_setup: QWidget | None = None
 
         self.settings_menu = menu_bar.addMenu("&Settings")
         self.settings_menu.addAction(QtThemeAction(self._qt_window))
@@ -674,6 +680,30 @@ class QtDataAcquisitionWindow:
 
     def _on_beamline_status_destroyed(self, *_):
         self._beamline_status = None
+
+    def _on_show_tomo_setup(self):
+        if self._tomo_setup is None:
+            from hextools.gui.hex_config import tomo_setup_view
+
+            # No parent: a parented window is kept above the main window.
+            window = tomo_setup_view(
+                self._re_client, self._tiled_client, show_shutters=True
+            )
+            window.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+            window.setWindowTitle("HEX Tomography Setup")
+            window.destroyed.connect(self._on_tomo_setup_destroyed)
+            screen = self._qt_window.screen().availableGeometry()
+            window.resize(
+                min(int(screen.width() * 0.8), 1920),
+                min(int(screen.height() * 0.8), 1080),
+            )
+            self._tomo_setup = window
+        self._tomo_setup.show()
+        self._tomo_setup.raise_()
+        self._tomo_setup.activateWindow()
+
+    def _on_tomo_setup_destroyed(self, *_):
+        self._tomo_setup = None
 
     def _on_about(self):
         import platform

@@ -6,6 +6,7 @@ import bluesky.plan_stubs as bps
 import pytest
 from bluesky import RunEngine
 from bluesky.protocols import Movable
+from bluesky.run_engine import call_in_bluesky_event_loop
 from bluesky.utils import FailedStatus, RunEngineInterrupted
 from ophyd_async.core import init_devices, soft_signal_rw
 from ophyd_async.sim import SimMotor
@@ -305,3 +306,39 @@ def test_in_process_client_reports_log_records_until_unsubscribed(RE):
     ((created, levelno, levelname, message),) = records
     assert isinstance(created, float)
     assert (levelno, levelname, message) == (logging.WARNING, "WARNING", "beam lost")
+
+
+def test_set_value_sets_a_signal_without_running_a_plan(RE, monkeypatch):
+    with init_devices():
+        motor = SimMotor(name="motor")
+    client = _client(RE, {"motor": motor})
+    cells: list[str] = []
+    monkeypatch.setattr(_ipython, "run_in_ipython", cells.append)
+
+    client.set_value("motor.velocity", 3.0).result(timeout=5)
+
+    assert call_in_bluesky_event_loop(motor.velocity.get_value()) == 3.0
+    assert cells == [] and client.plan_history() == ()
+    with pytest.raises(KeyError):
+        client.set_value("motor.user_readback", 1.0)  # read-only
+    with pytest.raises(TypeError, match="not a number"):
+        client.set_value("motor.velocity", "fast")
+    assert call_in_bluesky_event_loop(motor.velocity.get_value()) == 3.0
+
+
+def test_set_value_reports_progress_like_a_run_engine_wait(RE):
+    with init_devices():
+        motor = SimMotor(name="motor", instant=False)
+    client = _client(RE, {"motor": motor})
+    client.set_value("motor.velocity", 10.0).result(timeout=5)
+    messages: list[dict] = []
+    token = client.subscribe_progress(messages.append)
+    try:
+        client.set_value("motor", 0.5).result(timeout=5)
+    finally:
+        client.unsubscribe_progress(token)
+
+    updates = [m for m in messages if m.get("name") == "motor"]
+    assert updates and updates[-1]["done"]
+    assert any(m.get("target") == 0.5 for m in updates)
+    assert messages[-1] == {"completed": True}

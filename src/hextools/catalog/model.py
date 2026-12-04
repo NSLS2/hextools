@@ -9,9 +9,11 @@ it receives; :meth:`PlanCatalog.from_namespace` and
 
 from __future__ import annotations
 
+import numbers
 import re
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence, Sized
 from dataclasses import dataclass, field, replace
+from enum import Enum
 from pathlib import Path
 from typing import Any
 
@@ -60,6 +62,121 @@ def device_types(expr: TypeExpr) -> list[TypeExpr]:
     for f in expr.get("fields", []):
         found += device_types(f["type"])
     return found
+
+
+def type_mismatch(expr: TypeExpr | None, value: Any) -> str | None:
+    """Return why ``value`` doesn't fit type ``expr``, or None if it does.
+
+    Checks kinds, enum choices and literal values, and the bounds and lengths
+    of constrained types. Devices aren't checked, as a value names a device
+    only in a plan call, and with no ``expr`` (an unknown type) any value fits.
+    """
+    if expr is None:
+        return None
+    kind = expr.get("kind")
+    if isinstance(value, Enum):
+        value = value.value
+    if kind in (None, "any", "device"):
+        return None
+    if kind == "optional":
+        return None if value is None else type_mismatch(expr["of"], value)
+    if kind == "union":
+        options = expr.get("options", [])
+        if any(type_mismatch(option, value) is None for option in options):
+            return None
+        return f"{value!r} fits none of its types"
+    if kind == "literal":
+        if value in expr.get("values", []):
+            return None
+        return f"{value!r} is not one of {expr.get('values', [])}"
+    if kind == "enum":
+        choices = [choice["value"] for choice in expr.get("choices", [])]
+        return None if value in choices else f"{value!r} is not one of {choices}"
+    if kind == "boolean":
+        return None if isinstance(value, bool) else f"{value!r} is not a boolean"
+    if kind in ("integer", "number"):
+        return _number_mismatch(expr, value)
+    if kind == "string":
+        if not isinstance(value, str):
+            return f"{value!r} is not a string"
+        return _length_mismatch(expr, value, "min_length", "max_length")
+    if kind in ("sequence", "tuple"):
+        return _items_mismatch(expr, value)
+    if kind == "mapping":
+        if not isinstance(value, Mapping):
+            return f"{value!r} is not a mapping"
+        for item in value.values():
+            if (reason := type_mismatch(expr["values"], item)) is not None:
+                return reason
+        return None
+    if kind == "record":
+        return _record_mismatch(expr, value)
+    return None
+
+
+def _number_mismatch(expr: TypeExpr, value: Any) -> str | None:
+    integer = expr["kind"] == "integer"
+    wanted = numbers.Integral if integer else numbers.Real
+    if isinstance(value, bool) or not isinstance(value, wanted):
+        return f"{value!r} is not {'an integer' if integer else 'a number'}"
+    bounds = (
+        ("minimum", lambda v, b: v >= b, ">="),
+        ("maximum", lambda v, b: v <= b, "<="),
+        ("exclusive_minimum", lambda v, b: v > b, ">"),
+        ("exclusive_maximum", lambda v, b: v < b, "<"),
+    )
+    for key, holds, symbol in bounds:
+        if key in expr and not holds(value, expr[key]):
+            return f"{value!r} is not {symbol} {expr[key]}"
+    step = expr.get("step")
+    if integer and isinstance(step, int) and step and value % step:
+        return f"{value!r} is not a multiple of {step}"
+    return None
+
+
+def _length_mismatch(
+    expr: TypeExpr, value: Sized, minimum: str, maximum: str
+) -> str | None:
+    if minimum in expr and len(value) < expr[minimum]:
+        return f"{value!r} is shorter than {expr[minimum]}"
+    if maximum in expr and len(value) > expr[maximum]:
+        return f"{value!r} is longer than {expr[maximum]}"
+    return None
+
+
+def _items_mismatch(expr: TypeExpr, value: Any) -> str | None:
+    if isinstance(value, str | bytes) or not isinstance(value, Sequence):
+        return f"{value!r} is not a sequence"
+    if expr["kind"] == "tuple":
+        if len(value) != len(expr["items"]):
+            return f"{value!r} does not have {len(expr['items'])} items"
+        pairs = zip(expr["items"], value, strict=True)
+    else:
+        if (
+            reason := _length_mismatch(expr, value, "min_items", "max_items")
+        ) is not None:
+            return reason
+        pairs = ((expr["items"], item) for item in value)
+    for item_expr, item in pairs:
+        if (reason := type_mismatch(item_expr, item)) is not None:
+            return reason
+    return None
+
+
+def _record_mismatch(expr: TypeExpr, value: Any) -> str | None:
+    for f in expr.get("fields", []):
+        name = f["name"]
+        if isinstance(value, Mapping):
+            present, item = name in value, value.get(name)
+        else:
+            present, item = hasattr(value, name), getattr(value, name, None)
+        if not present:
+            if f.get("required", True):
+                return f"{value!r} has no {name!r}"
+            continue
+        if (reason := type_mismatch(f["type"], item)) is not None:
+            return reason
+    return None
 
 
 # -- Plans --------------------------------------------------------------------

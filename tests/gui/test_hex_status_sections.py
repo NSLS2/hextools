@@ -5,9 +5,10 @@ import pytest
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 pytest.importorskip("qtpy")
 
+import bluesky.plan_stubs as bps  # noqa: E402
 from bluesky import RunEngine  # noqa: E402
 from ophyd_async.core import init_devices  # noqa: E402
-from qtpy.QtWidgets import QApplication, QComboBox  # noqa: E402
+from qtpy.QtWidgets import QApplication, QComboBox, QGroupBox  # noqa: E402
 
 from hextools.catalog.generate import type_expr  # noqa: E402
 from hextools.catalog.model import DeviceRegistry, PlanCatalog  # noqa: E402
@@ -18,7 +19,11 @@ from hextools.devices.filters import (
     Filter2Position,
 )
 from hextools.devices.machine import NSLS2StorageRing  # noqa: E402
-from hextools.devices.motors import SampleTower  # noqa: E402
+from hextools.devices.motors import (  # noqa: E402
+    FOV_2_4_mm_Camera,
+    FOV_20_40_mm_Camera,
+    SampleTower,
+)
 from hextools.devices.shutter import Shutter  # noqa: E402
 from hextools.devices.slits import (  # noqa: E402
     FrontEndSlit,
@@ -29,11 +34,15 @@ from hextools.gui.hex_config import (  # noqa: E402
     filter_rows,
     slits_entries,
     status_sections,
+    tomo_setup_view,
 )
+from hextools.gui.movable_control import QtMovableControl  # noqa: E402
 from hextools.gui.movable_group import QtMovableGroup  # noqa: E402
+from hextools.gui.plan_widget import QtPlanWidget  # noqa: E402
 from hextools.gui.run_engine_clients import InProcessRunEngineClient  # noqa: E402
 from hextools.gui.signal_status_group import QtBeamlineStatus  # noqa: E402
 from hextools.plans.photon_delivery import change_beam_mode, set_filters  # noqa: E402
+from hextools.plans.tomography.alignment import tomo_alignment_scan  # noqa: E402
 
 _CATALOG = PlanCatalog.from_namespace({"set_filters": set_filters})
 
@@ -207,3 +216,56 @@ def test_beam_mode_group_batches_the_mode_into_change_beam_mode(monkeypatch):
     finally:
         group.close()
         app.processEvents()
+
+
+def test_tomo_setup_view_controls_the_sample_tower_and_camera_rotations():
+    app = QApplication.instance() or QApplication([])
+    RE = RunEngine()
+    with init_devices(mock=True):
+        sample_tower = SampleTower("ST:")
+        double_obj_camera = FOV_2_4_mm_Camera("C1:")
+        wide_fov_camera = FOV_20_40_mm_Camera("C3:", name="wide_fov_camera")
+    client = InProcessRunEngineClient(
+        {
+            "sample_tower": sample_tower,
+            "double_obj_camera": double_obj_camera,
+            "wide_fov_camera": wide_fov_camera,
+            "tomo_alignment_scan": tomo_alignment_scan,
+            "mv": bps.mv,
+            "mvr": bps.mvr,
+            "RE": RE,
+        }
+    )
+    view = tomo_setup_view(client)
+    try:
+
+        def paths(widget) -> list[str]:
+            return [c.path for c in widget.findChildren(QtMovableControl)]
+
+        tabs = [_tab_widget(view.tabs, i) for i in range(view.tabs.count())]
+        (rotation,) = [
+            b for b in view.findChildren(QGroupBox) if b.title() == "Rotation Stage"
+        ]
+        assert paths(rotation) == ["sample_tower.ry2"]
+        assert paths(tabs[0]) == ["sample_tower.x1"]
+        assert paths(tabs[1]) == [
+            "sample_tower.x2",
+            "sample_tower.z2",
+            "sample_tower.y",
+        ]
+        assert paths(tabs[2]) == [
+            "double_obj_camera.rotation",
+            "wide_fov_camera.rotation",
+            "sample_tower.pitch",
+        ]
+        for tab in (0, 2):
+            assert tabs[tab].findChildren(QtPlanWidget)
+    finally:
+        view.close()
+        app.processEvents()
+
+
+def _tab_widget(tabs, index: int):
+    widget = tabs.widget(index)
+    assert widget is not None
+    return widget

@@ -27,10 +27,10 @@ from concurrent.futures import Future
 from dataclasses import dataclass, field, replace
 from functools import partial
 from pathlib import Path
-from typing import Any, TypeVar
+from typing import Any, TypeVar, cast
 
 from bluesky import RunEngine
-from bluesky.protocols import Reading, Subscribable
+from bluesky.protocols import Movable, Reading, Subscribable
 from bluesky.utils import RunEngineInterrupted
 
 from hextools.catalog.generate import to_value
@@ -39,6 +39,7 @@ from hextools.catalog.model import (
     Parameter,
     PlanCatalog,
     PlanDescription,
+    type_mismatch,
 )
 from hextools.catalog.namespace import iter_children, walk_namespace
 from hextools.gui._hook_chain import (
@@ -620,6 +621,29 @@ class RunEngineClient(ABC):
             If there is no device or signal called ``name``.
         """
 
+    @abstractmethod
+    def set_value(self, name: str, value: Any) -> Future[None]:
+        """Start setting device or signal ``name`` to ``value``, bypassing the RE.
+
+        For settings that need no plan or record, e.g. a mock camera's exposure
+        from a live viewer. Unlike :meth:`execute_plan`, it runs even while a
+        plan is, and isn't in the plan history or the documents. The set's
+        watcher updates still go to :meth:`subscribe_progress` subscribers.
+
+        Returns
+        -------
+        Future[None]
+            Done once the set has finished; its exception is the set's error.
+
+        Raises
+        ------
+        KeyError
+            If ``name`` is not a settable device or signal.
+        TypeError
+            If ``value`` doesn't fit the type ``name``'s ``set`` takes, per
+            its ``set_type`` in the device registry; nothing is set.
+        """
+
     @property
     @abstractmethod
     def state(self) -> str:
@@ -968,20 +992,29 @@ class _WaitingHook:
         if self.detached:
             return
         if status_objects is None:
-            self._names.clear()
-            self._callback({"completed": True})
+            self.complete()
             return
         for status in status_objects:
-            if not hasattr(status, "watch"):
-                continue
-            try:
-                status.watch(partial(self._on_watch, status))
-            except Exception:
-                pass
-            try:
-                status.add_callback(self._on_finished)
-            except Exception:
-                pass
+            self.track(status)
+
+    def track(self, status) -> None:
+        """Report ``status``'s watcher updates, and when it finishes."""
+        if not hasattr(status, "watch"):
+            return
+        try:
+            status.watch(partial(self._on_watch, status))
+        except Exception:
+            pass
+        try:
+            status.add_callback(self._on_finished)
+        except Exception:
+            pass
+
+    def complete(self) -> None:
+        """Report that nothing is being waited for any more."""
+        if not self.detached:
+            self._names.clear()
+            self._callback({"completed": True})
 
     def _on_watch(self, status, *, name=None, **kwargs):
         if self.detached:
@@ -1091,6 +1124,7 @@ class InProcessRunEngineClient(RunEngineClient):
     ):
         super().__init__()
         self._mock = mock
+        self._progress_hooks: list[_WaitingHook] = []
         self._logger = logging.getLogger(logger_name)
         re = namespace.get("RE", None)
         if not isinstance(re, RunEngine):
@@ -1209,6 +1243,36 @@ class InProcessRunEngineClient(RunEngineClient):
 
         return asyncio.run_coroutine_threadsafe(fetch(), self._re.loop)
 
+    def set_value(self, name: str, value: Any) -> Future[None]:
+        obj = self._device(name)
+        if not isinstance(obj, Movable):
+            raise KeyError(f"{name!r} is not settable")
+        reason = type_mismatch(self._device_registry.node(name).set_type, value)
+        if reason is not None:
+            raise TypeError(f"Can't set {name}: {reason}")
+
+        async def set_and_wait() -> None:
+            status = obj.set(value)
+            # Progress as for the RunEngine's waits, which this bypasses.
+            hooks = [hook for hook in self._progress_hooks if not hook.detached]
+            for hook in hooks:
+                hook.track(status)
+            try:
+                if inspect.isawaitable(status):
+                    await status
+                else:
+                    # An ophyd v1 status: its wait() blocks, and raises if it failed.
+                    wait = cast(Any, status).wait
+                    await asyncio.get_running_loop().run_in_executor(None, wait)
+            finally:
+                # A running plan's own wait clears its progress when it ends.
+                if self._re.state == "idle":
+                    for hook in hooks:
+                        hook.complete()
+
+        # ophyd-async devices must be driven on the bluesky event loop.
+        return asyncio.run_coroutine_threadsafe(set_and_wait(), self._re.loop)
+
     def serialize_plan(self, name: str, *args: Any, **kwargs: Any) -> str:
         """Return the IPython cell that :meth:`execute_plan` runs."""
         params = [serialize(a) for a in args]
@@ -1243,10 +1307,13 @@ class InProcessRunEngineClient(RunEngineClient):
     def subscribe_progress(self, callback: ProgressCallback) -> Hashable:
         hook = _WaitingHook(callback, getattr(self._re, "waiting_hook", None))
         self._re.waiting_hook = hook  # type: ignore[assignment]
+        self._progress_hooks.append(hook)
         return hook
 
     def unsubscribe_progress(self, token: Hashable) -> None:
         uninstall_hook(self._re, "waiting_hook", token)
+        if isinstance(token, _WaitingHook) and token in self._progress_hooks:
+            self._progress_hooks.remove(token)
 
     def subscribe_state(self, callback: StateCallback) -> Hashable:
         token = object()

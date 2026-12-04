@@ -15,6 +15,7 @@ from hextools.catalog import (
     load_catalog,
     write_catalog,
 )
+from hextools.catalog.model import type_mismatch
 
 
 class Mode(enum.Enum):
@@ -142,3 +143,53 @@ def test_plans_bind_positional_arguments_to_parameter_names():
     assert plan.bind((), {"points": []}) == {"points": []}
     with pytest.raises(TypeError):
         plan.bind((1, 2, 3, 4), {})
+
+
+class _Speed(enum.Enum):
+    FAST = "Fast"
+
+
+_SPEED = {"kind": "enum", "choices": [{"value": "Fast"}, {"value": "Slow"}]}
+
+
+@pytest.mark.parametrize(
+    ("expr", "value", "fits"),
+    [
+        (None, object(), True),
+        ({"kind": "any"}, object(), True),
+        ({"kind": "boolean"}, True, True),
+        ({"kind": "boolean"}, 1, False),
+        ({"kind": "integer"}, 3, True),
+        ({"kind": "integer"}, 3.0, False),
+        ({"kind": "integer"}, True, False),
+        ({"kind": "integer", "minimum": 1, "maximum": 5}, 6, False),
+        ({"kind": "number"}, 3, True),
+        ({"kind": "number"}, "3", False),
+        ({"kind": "number", "exclusive_minimum": 0}, 0.0, False),
+        ({"kind": "string", "max_length": 3}, "abcd", False),
+        (_SPEED, "Fast", True),
+        (_SPEED, _Speed.FAST, True),
+        (_SPEED, "Medium", False),
+        ({"kind": "literal", "values": [1, 2]}, 2, True),
+        ({"kind": "optional", "of": {"kind": "integer"}}, None, True),
+        ({"kind": "optional", "of": {"kind": "integer"}}, "1", False),
+        (
+            {"kind": "union", "options": [{"kind": "integer"}, {"kind": "string"}]},
+            "a",
+            True,
+        ),
+        ({"kind": "sequence", "items": {"kind": "integer"}}, [1, 2], True),
+        ({"kind": "sequence", "items": {"kind": "integer"}}, [1, "2"], False),
+        ({"kind": "sequence", "items": {"kind": "string"}}, "ab", False),
+        (
+            {"kind": "sequence", "items": {"kind": "integer"}, "min_items": 2},
+            [1],
+            False,
+        ),
+        ({"kind": "tuple", "items": [{"kind": "integer"}] * 2}, (1, 2, 3), False),
+        ({"kind": "mapping", "values": {"kind": "number"}}, {"a": "x"}, False),
+    ],
+)
+def test_type_mismatch_explains_values_that_do_not_fit(expr, value, fits):
+    reason = type_mismatch(expr, value)
+    assert (reason is None) is fits

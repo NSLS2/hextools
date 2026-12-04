@@ -157,3 +157,74 @@ def shutter_controls(
         return plan, {"allow_actuation": True, "sleep_time": 0.0}
 
     return _find(registry, _SHUTTER), shutter_plan
+
+
+# Cameras the tomography setup views, by registry name, with their PV prefixes.
+_TOMO_SETUP_CAMERAS = {
+    "kinetix1": "XF:27ID1-BI{Kinetix-Det:1}",
+    "kinetix3": "XF:27ID1-BI{Kinetix-Det:3}",
+}
+_TOMO_ALIGNMENT_PLAN = "tomo_alignment_scan"
+
+
+def tomo_setup_view(
+    re_client: RunEngineClient, tiled_client: Any = None, *, show_shutters: bool = False
+):
+    """Build the tomography setup view for HEX's sample tower and Kinetix cameras.
+
+    0/180 degree images and the sphere alignment scan are both taken with
+    ``tomo_alignment_scan``; the scan browser offers to find the rotation
+    axis roll and tilt from an alignment run. Shutters are only shown with
+    ``show_shutters``, as the main window already has them.
+    """
+    from qtpy.QtWidgets import QMessageBox
+
+    from hextools.gui.tomo_setup_view import QtTomoSetupView
+    from hextools.specs import TOMO_ALIGNMENT_SCAN_V1
+
+    def check_alignment(uid: str) -> None:
+        from hextools.plans.tomography.alignment import check_alignment_from_run
+
+        result = check_alignment_from_run(uid, tiled_client, show_plots=False)
+        QMessageBox.information(
+            view,
+            "Rotation Axis Alignment",
+            f"{result.detector}: roll {result.roll_angle:.4f} deg, "
+            f"tilt {result.tilt_angle:.4f} deg ({result.method} fit)",
+        )
+
+    shutters, shutter_plan = shutter_controls(re_client.device_registry)
+    view = QtTomoSetupView(
+        re_client,
+        "sample_tower.ry2",
+        _TOMO_SETUP_CAMERAS,
+        shutters=shutters if show_shutters else (),
+        shutter_plan=shutter_plan,
+        axis_centering_motors={"Sample X1": "sample_tower.x1"},
+        sample_centering_motors={
+            "Sample X2": "sample_tower.x2",
+            "Sample Z2": "sample_tower.z2",
+            "Sample Y": "sample_tower.y",
+        },
+        alignment_motors={
+            "Kinetix 1 Camera Rotation": "double_obj_camera.rotation",
+            "Kinetix 3 Camera Rotation": "wide_fov_camera.rotation",
+            "Sample Tower Pitch": "sample_tower.pitch",
+        },
+        axis_centering_plan=_TOMO_ALIGNMENT_PLAN,
+        axis_centering_values={
+            "num_projections": 2,
+            "init_angle": 0.0,
+            "stop_angle": 180.0,
+        },
+        alignment_plan=_TOMO_ALIGNMENT_PLAN,
+        alignment_values={
+            "num_projections": 37,
+            "init_angle": 0.0,
+            "stop_angle": 360.0,
+        },
+        tiled_client=tiled_client,
+        run_specs=[TOMO_ALIGNMENT_SCAN_V1],
+        run_actions=[(TOMO_ALIGNMENT_SCAN_V1, "Check Alignment", check_alignment)],
+    )
+    return view

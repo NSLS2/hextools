@@ -1,14 +1,41 @@
 """Tabbed live viewers for area detector NTNDArray streams."""
 
+import functools
+import logging
+from collections.abc import Mapping
+from enum import Enum
 from typing import Any
 
 import numpy as np
-from ntnda_qt_viewer import NTNDAViewerWidget
+from ntnda_qt_viewer import CameraControls, NTNDAViewerWidget
 from qtpy.QtCore import Qt, Signal, Slot
 from qtpy.QtWidgets import QHBoxLayout, QTabWidget, QToolButton, QWidget
 
 from hextools.gui._client_signals import QtCatalog
 from hextools.gui.run_engine_clients import RunEngineClient
+
+logger = logging.getLogger(__name__)
+
+#: Viewer camera control to the signal behind it, under an ophyd-async
+#: areaDetector; used by mock detectors, whose controls go through the client.
+AREA_DETECTOR_CAMERA_SIGNALS: Mapping[str, str] = {
+    "exposure_time": "driver.acquire_time",
+    "image_mode": "driver.image_mode",
+    "trigger_mode": "driver.trigger_mode",
+    "num_images": "driver.num_images",
+    "acquiring": "driver.acquire",
+}
+
+# Viewer camera control -> CameraControls field; the counter is a readback only.
+_CAMERA_FIELDS = {
+    "exposure_time": "exposure_time",
+    "image_mode": "image_mode",
+    "trigger_mode": "trigger_mode",
+    "num_images": "num_images",
+    "acquiring": "acquire",
+}
+_READBACK_ONLY = "num_images_counter"
+_CAMERA_CHOICES = {"image_mode": "image_modes", "trigger_mode": "trigger_modes"}
 
 
 class _DetectorWindow(QWidget):
@@ -37,6 +64,10 @@ class QtTabbedDetectorsWidget(QTabWidget):
     with the **Pop Out** button or :meth:`pop_out`; that window keeps showing
     the detectors whichever tab, here or elsewhere in the GUI, is shown.
 
+    With a mock ``re_client``, the viewers' camera controls (exposure, modes,
+    image count, acquire) set and read back the detector's signals through
+    the client, as there are no camera PVs; see :meth:`add_detector`.
+
     Parameters
     ----------
     re_client : RunEngineClient
@@ -58,6 +89,8 @@ class QtTabbedDetectorsWidget(QTabWidget):
         self._windows: dict[str, _DetectorWindow] = {}
         self._window_viewers: dict[str, list[NTNDAViewerWidget]] = {}
         self._running: set[NTNDAViewerWidget] = set()
+        self._camera_signals: dict[str, Mapping[str, str]] = {}
+        self._camera_subscriptions: dict[NTNDAViewerWidget, list[Any]] = {}
         self._re_client = re_client
 
         self._pop_out_button = QToolButton()
@@ -82,6 +115,7 @@ class QtTabbedDetectorsWidget(QTabWidget):
         prefix: str,
         *,
         show_roi_controls: bool = False,
+        camera_signals: Mapping[str, str] = AREA_DETECTOR_CAMERA_SIGNALS,
         **viewer_kwargs: Any,
     ) -> None:
         """Register a detector, shown in its own tab while it is available.
@@ -96,16 +130,27 @@ class QtTabbedDetectorsWidget(QTabWidget):
             when ``raw_waveform=True``).
         show_roi_controls : bool, optional
             Whether to show the viewer's ROI controls.
+        camera_signals : Mapping[str, str], optional
+            For a mock client, the signal, relative to the detector, behind
+            each viewer camera control: ``exposure_time``, ``image_mode``,
+            ``trigger_mode``, ``num_images``, ``acquiring``, and the
+            readback-only ``num_images_counter``. Controls whose signal isn't
+            in the device registry are disabled. Defaults to
+            :data:`AREA_DETECTOR_CAMERA_SIGNALS`.
         **viewer_kwargs
             Any other keyword arguments accepted by :class:`NTNDAViewerWidget`.
         """
         if name in self._detectors:
             raise ValueError(f"Detector {name!r} already added")
+        unknown = set(camera_signals) - {*_CAMERA_FIELDS, _READBACK_ONLY}
+        if unknown:
+            raise ValueError(f"Unknown camera controls {sorted(unknown)}")
         self._detectors[name] = {
             "prefix": prefix,
             "show_roi_controls": show_roi_controls,
             **viewer_kwargs,
         }
+        self._camera_signals[name] = dict(camera_signals)
         self._refresh()
 
     def add_combined(self, label: str, names: list[str]) -> None:
@@ -164,8 +209,9 @@ class QtTabbedDetectorsWidget(QTabWidget):
         self._windows.pop(label)
         for viewer in self._window_viewers.pop(label):
             if viewer in self._running:
-                viewer.stop()
+                viewer.disconnect_stream()
                 self._running.discard(viewer)
+            self._unsubscribe_camera_readbacks(viewer)
             self._viewers_by_name[self._viewer_names.pop(viewer)].remove(viewer)
         self._sync_running()
 
@@ -253,12 +299,12 @@ class QtTabbedDetectorsWidget(QTabWidget):
         # Stop before starting so the same PV is never subscribed twice at once.
         for viewer in self._running - wanted:
             try:
-                viewer.stop()
+                viewer.disconnect_stream()
             except RuntimeError:
                 # Hidden during teardown, after the viewer's Qt children were deleted.
                 pass
         for viewer in wanted - self._running:
-            viewer.start()
+            viewer.connect_stream()
         self._running = wanted
 
     def showEvent(self, event):
@@ -270,10 +316,77 @@ class QtTabbedDetectorsWidget(QTabWidget):
         self._sync_running()
 
     def _make_viewer(self, name: str, **overrides: Any) -> NTNDAViewerWidget:
-        viewer = NTNDAViewerWidget(**{**self._detectors[name], **overrides})
+        kwargs = {**self._detectors[name], **overrides}
+        signals: dict[str, tuple[str, Any]] = {}
+        if self._re_client.mock:
+            signals = self._mock_camera_signals(name)
+            kwargs["camera_controls"] = self._mock_camera_controls(signals)
+        viewer = NTNDAViewerWidget(**kwargs)
         self._viewers_by_name.setdefault(name, []).append(viewer)
         self._viewer_names[viewer] = name
+        if signals:
+            self._subscribe_camera_readbacks(viewer, signals)
         return viewer
+
+    def _mock_camera_signals(self, name: str) -> dict[str, tuple[str, Any]]:
+        """Each camera control's signal path and registry node, if registered."""
+        registry = self._re_client.device_registry
+        found = {}
+        for key, relative in self._camera_signals[name].items():
+            path = f"{name}.{relative}"
+            try:
+                node = registry.node(path)
+            except KeyError:
+                continue
+            if node is not None:
+                found[key] = (path, node)
+        return found
+
+    def _mock_camera_controls(
+        self, signals: Mapping[str, tuple[str, Any]]
+    ) -> CameraControls:
+        """Camera controls that set their signals through the client."""
+        fields: dict[str, Any] = {}
+        for key, (path, node) in signals.items():
+            if key not in _CAMERA_FIELDS or "Movable" not in node.protocols:
+                continue
+            fields[_CAMERA_FIELDS[key]] = functools.partial(self._set_camera, path)
+            set_type = node.set_type or {}
+            if key in _CAMERA_CHOICES and set_type.get("kind") == "enum":
+                choices = tuple(str(c["value"]) for c in set_type["choices"])
+                if choices:
+                    fields[_CAMERA_CHOICES[key]] = choices
+        return CameraControls(**fields)
+
+    def _set_camera(self, path: str, value: Any) -> None:
+        try:
+            future = self._re_client.set_value(path, value)
+        except (KeyError, TypeError) as error:
+            logger.warning("Can't set %s to %r: %s", path, value, error)
+            return
+
+        def report(done):
+            if done.exception() is not None:
+                logger.warning(
+                    "Setting %s to %r failed: %s", path, value, done.exception()
+                )
+
+        future.add_done_callback(report)
+
+    def _subscribe_camera_readbacks(
+        self, viewer: NTNDAViewerWidget, signals: Mapping[str, tuple[str, Any]]
+    ) -> None:
+        tokens = []
+        for key, (path, node) in signals.items():
+            if "Subscribable" not in node.protocols:
+                continue
+            callback = functools.partial(_show_camera_readback, viewer, key)
+            tokens.append(self._re_client.subscribe_reading(path, callback))
+        self._camera_subscriptions[viewer] = tokens
+
+    def _unsubscribe_camera_readbacks(self, viewer: NTNDAViewerWidget) -> None:
+        for token in self._camera_subscriptions.pop(viewer, []):
+            self._re_client.unsubscribe_reading(token)
 
     def _tab_position(self, name: str) -> int:
         """Index that keeps tabs in the order the detectors were given."""
@@ -285,6 +398,21 @@ class QtTabbedDetectorsWidget(QTabWidget):
         for window in list(self._windows.values()):
             window.close()
         for viewer in self._running:
-            viewer.stop()
+            viewer.disconnect_stream()
         self._running.clear()
+        for viewer in list(self._camera_subscriptions):
+            self._unsubscribe_camera_readbacks(viewer)
         super().closeEvent(event)
+
+
+def _show_camera_readback(
+    viewer: NTNDAViewerWidget, key: str, reading: Mapping[str, Any]
+) -> None:
+    """Show a camera signal's reading in ``viewer``; called from any thread."""
+    value = reading["value"]
+    if isinstance(value, Enum):
+        value = value.value
+    try:
+        viewer.set_camera_readbacks(**{key: value})
+    except RuntimeError:
+        pass  # The viewer was deleted before its subscription ended.

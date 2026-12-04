@@ -19,6 +19,7 @@ from hextools.catalog.model import TypeExpr
 from hextools.gui._client_signals import QtRunEngineState
 from hextools.gui.movable_control import (
     QtMovableControl,
+    call_when_done,
     set_enabled_keep_focus,
 )
 from hextools.gui.plan_errors import show_plan_error
@@ -61,6 +62,10 @@ class QtMovableGroup(QWidget):
         disables tweaking.
     batch : bool, optional
         Start in batch mode.
+    direct : bool, optional
+        Set the movables directly with :meth:`RunEngineClient.set_value`
+        instead of running ``move_plan`` and ``tweak_plan``; a batch move sets
+        every staged movable at once. See :class:`QtMovableControl`.
     """
 
     def __init__(
@@ -74,11 +79,13 @@ class QtMovableGroup(QWidget):
         move_plan: str = "mv",
         tweak_plan: str | None = "mvr",
         batch: bool = False,
+        direct: bool = False,
         parent=None,
     ):
         super().__init__(parent)
         self._re_client = re_client
         self._move_plan = check_plan_name(move_plan)
+        self._direct = direct
         self._pending = False
         self._staged: dict[QtMovableControl, Any] = {}
 
@@ -97,6 +104,7 @@ class QtMovableGroup(QWidget):
                 value_type=(value_types or {}).get(path),
                 move_plan=move_plan,
                 tweak_plan=tweak_plan,
+                direct=direct,
             )
             for label, path in rows
         ]
@@ -197,6 +205,9 @@ class QtMovableGroup(QWidget):
         QTimer.singleShot(0, lambda: self._execute(moves))
 
     def _execute(self, moves: list[tuple[str, Any]]):
+        if self._direct:
+            self._execute_direct(moves)
+            return
         args = [arg for path, value in moves for arg in (DeviceName(path), value)]
         try:
             # Another plan may have started since the click.
@@ -214,6 +225,34 @@ class QtMovableGroup(QWidget):
             self._update_bar()
         self._clear_staged()
         # The moved-to setpoints are now the ones that need no move.
+        for control in self.controls:
+            control.capture_original()
+
+    def _execute_direct(self, moves: list[tuple[str, Any]]):
+        """Set every staged movable at once, without the RunEngine."""
+        futures = []
+        try:
+            if self._re_client.state != "idle":
+                raise RuntimeError("RunEngine is busy!")
+            for path, value in moves:
+                futures.append(self._re_client.set_value(path, value))
+        except Exception as error:
+            failure = error  # ``error`` is unbound once the except clause ends.
+            # Let any sets already started finish before allowing another move.
+            call_when_done(futures, self, lambda _: self._end_move([failure]))
+            return
+        call_when_done(futures, self, self._end_move)
+
+    def _end_move(self, errors: list[BaseException]):
+        self._pending = False
+        for control in self.controls:
+            control.set_busy(False)
+        self._update_bar()
+        if errors:
+            # Keep the staged targets so the move can be retried.
+            show_plan_error(self, "Batch move failed", errors[0])
+            return
+        self._clear_staged()
         for control in self.controls:
             control.capture_original()
 

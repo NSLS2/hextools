@@ -1,4 +1,5 @@
 import os
+import time
 from typing import cast
 
 import pytest
@@ -564,3 +565,85 @@ def test_slits_control_layout(app, RE, namespace, stacked, cells):
         assert positions == cells
     finally:
         widget.close()
+
+
+def _value(signal):
+    return call_in_bluesky_event_loop(signal.get_value())
+
+
+def _wait_for(app, condition, timeout: float = 5.0):
+    deadline = time.monotonic() + timeout
+    while not condition():
+        assert time.monotonic() < deadline, "timed out"
+        app.processEvents()
+        time.sleep(0.01)
+
+
+def test_direct_moves_set_the_movable_without_plans(app, RE, namespace, commands):
+    motor = namespace["motor"]
+    control = QtMovableControl("motor", _client(RE, namespace), direct=True)
+    preset = control.preset_button(1.0, "Home")
+    try:
+        _enter(control, "2.5")
+        _wait_for(app, lambda: _value(motor.user_readback) == 2.5)
+        _wait_for(app, lambda: control._last_readback == 2.5)  # noqa: SLF001
+        _tweak(control).setText("0.1")
+        control._on_tweak(-1)  # relative to the readback
+        _wait_for(app, lambda: _value(motor.user_readback) == pytest.approx(2.4))
+        _wait_for(app, preset.isEnabled)
+        preset.click()
+        _wait_for(app, lambda: _value(motor.user_readback) == 1.0)
+        assert commands == []
+    finally:
+        control.close()
+
+
+def test_direct_batch_move_sets_every_staged_movable(app, RE, namespace, commands):
+    namespace["other"] = soft_signal_rw(float, name="other")
+    group = QtMovableGroup(["motor", "other"], _client(RE, namespace), direct=True)
+    try:
+        group.set_batch(True)
+        motor, other = group.controls
+        _enter(motor, "1.5")
+        _enter(other, "2")
+        app.processEvents()
+        group._on_move_clicked()
+        _wait_for(app, lambda: group.staged == [])
+        assert _value(namespace["motor"].user_readback) == 1.5
+        assert _value(namespace["other"]) == 2.0
+        assert commands == []
+    finally:
+        group.close()
+
+
+def test_preset_button_moves_by_plan_without_direct(app, RE, namespace, commands):
+    control = _control(namespace, RE, "motor")
+    try:
+        control.preset_button(3.0).click()
+        app.processEvents()
+        assert commands == ["RE(mv(motor, 3.0))"]
+    finally:
+        control.close()
+
+
+def test_direct_batch_move_refused_after_a_plan_started_keeps_its_targets(
+    app, RE, namespace, monkeypatch
+):
+    errors: list[BaseException] = []
+    monkeypatch.setattr(
+        movable_group, "show_plan_error", lambda parent, title, e: errors.append(e)
+    )
+    group = QtMovableGroup(["motor"], _client(RE, namespace), direct=True)
+    try:
+        group.set_batch(True)
+        (motor,) = group.controls
+        _enter(motor, "1.5")
+        group._on_move_clicked()
+        monkeypatch.setattr(type(RE), "state", property(lambda self: "running"))
+        _wait_for(app, lambda: not group._pending)
+        assert [str(e) for e in errors] == ["RunEngine is busy!"]
+        assert group.staged == [("motor", 1.5)]
+        assert not motor._busy
+        assert _value(namespace["motor"].user_readback) == 0.0
+    finally:
+        group.close()

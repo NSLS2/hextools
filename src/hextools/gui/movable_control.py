@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
+from concurrent.futures import Future
 from typing import Any
 
 import numpy as np
-from qtpy.QtCore import Qt, QTimer
+from qtpy.QtCore import QObject, Qt, QTimer, Signal
 from qtpy.QtWidgets import (
     QComboBox,
     QHBoxLayout,
@@ -84,6 +85,12 @@ class QtMovableControl(QWidget):
     movables with a ``tweak_plan``; enum and bool movables get a dropdown
     setpoint. The setpoint starts at the first readback value.
 
+    With ``direct``, moves bypass the RunEngine: the setpoint is set with
+    :meth:`RunEngineClient.set_value`, and a tweak sets the movable to its
+    latest readback plus or minus the step, so there is no plan, history entry
+    or documents. Moves are still only offered while the RunEngine is idle, so
+    they can't fight a plan's.
+
     Parameters
     ----------
     path : str
@@ -110,6 +117,9 @@ class QtMovableControl(QWidget):
     tweak_plan : str or None, optional
         Name of the relative-move plan, with the same signature. None disables
         tweaking.
+    direct : bool, optional
+        Set the movable directly instead of running ``move_plan`` and
+        ``tweak_plan``; tweaks then need a readback. Default: False.
     """
 
     def __init__(
@@ -123,6 +133,7 @@ class QtMovableControl(QWidget):
         value_type: TypeExpr | None = None,
         move_plan: str = "mv",
         tweak_plan: str | None = "mvr",
+        direct: bool = False,
         parent=None,
     ):
         super().__init__(parent)
@@ -136,6 +147,8 @@ class QtMovableControl(QWidget):
         self._re_client = re_client
         self._move_plan = check_plan_name(move_plan)
         self._tweak_plan = check_plan_name(tweak_plan) if tweak_plan else None
+        self._direct = direct
+        self._last_readback: Any = None
         self._pending = False
         self._busy = False
         self._stage: StageHandler | None = None
@@ -173,9 +186,12 @@ class QtMovableControl(QWidget):
         row.addWidget(self._setpoint)
         if self._readback is not None:
             self._readback.value_changed.connect(self._init_setpoint)
+            self._readback.value_changed.connect(self._on_readback)
         self._tweak: QLineEdit | None = None
         self._tweak_widgets: list[QWidget] = []
-        if self._is_numeric and self._tweak_plan is not None:
+        # A direct tweak is relative to the readback, so needs one.
+        can_tweak = self._readback is not None or not direct
+        if self._is_numeric and self._tweak_plan is not None and can_tweak:
             left = QPushButton("\u25c0")
             right = QPushButton("\u25b6")
             self._tweak = _SelectOnClickLineEdit(_format_number(tweak, self._type))
@@ -209,6 +225,19 @@ class QtMovableControl(QWidget):
     def path(self) -> str:
         """Validated namespace path of the movable."""
         return self._path
+
+    def preset_button(self, value: Any, text: str | None = None) -> QPushButton:
+        """Return a button that moves to ``value`` as the setpoint would.
+
+        It moves the same way (by plan, or directly), is enabled only when the
+        setpoint is, and in batch mode stages ``value``. Place it anywhere.
+        """
+        button = QPushButton(text if text is not None else str(value))
+        button.setToolTip(f"Move {self._path} to {value}")
+        button.clicked.connect(lambda *_: self._move(value))
+        self._controls.append(button)
+        self._update_enabled()
+        return button
 
     def set_batch(self, handler: StageHandler | None):
         """Stage setpoints with ``handler`` instead of moving; None moves again.
@@ -341,6 +370,9 @@ class QtMovableControl(QWidget):
         edit.setToolTip("")
         self._move(value)
 
+    def _on_readback(self, value: Any):
+        self._last_readback = value
+
     def _on_tweak(self, sign: int):
         if self._tweak is None or self._tweak_plan is None:
             return
@@ -350,13 +382,38 @@ class QtMovableControl(QWidget):
             self._tweak.setStyleSheet(_INVALID_STYLE)
             return
         self._tweak.setStyleSheet("")
-        self._run(self._tweak_plan, sign * step)
+        if not self._direct:
+            self._run(self._tweak_plan, sign * step)
+        elif isinstance(self._last_readback, int | float | np.number):
+            self._run_direct(self._type(self._last_readback + sign * step))  # type: ignore[misc]
 
     def _move(self, value: Any):
         if self._stage is not None:
             self._stage(self, None if self._is_original(value) else value)
             return
-        self._run(self._move_plan, value)
+        if self._direct:
+            self._run_direct(value)
+        else:
+            self._run(self._move_plan, value)
+
+    def _run_direct(self, value: Any):
+        """Set the movable to ``value`` without the RunEngine."""
+        if self._pending or self._busy or self._re_client.state != "idle":
+            return
+        try:
+            future = self._re_client.set_value(self._path, value)
+        except Exception as error:
+            show_plan_error(self, f"Moving {self._path} failed", error)
+            return
+        self._pending = True
+        self._update_enabled()
+        call_when_done([future], self, self._on_direct_done)
+
+    def _on_direct_done(self, errors: list[BaseException]):
+        self._pending = False
+        self._update_enabled()
+        if errors:
+            show_plan_error(self, f"Moving {self._path} failed", errors[0])
 
     def _run(self, plan_name: str, value: Any):
         if self._pending or self._busy or self._re_client.state != "idle":
@@ -391,6 +448,55 @@ class QtMovableControl(QWidget):
         if self._readback is not None:
             self._readback.close()
         super().closeEvent(event)
+
+
+class _FuturesWatcher(QObject):
+    """Calls back on the Qt thread once some futures, done on another, are."""
+
+    _done = Signal(object)
+
+    def __init__(
+        self,
+        futures: Sequence[Future[Any]],
+        parent: QObject,
+        callback: Callable[[list[BaseException]], None],
+    ):
+        super().__init__(parent)
+        self._left = len(futures)
+        self._errors: list[BaseException] = []
+        self._callback = callback
+        self._done.connect(self._on_done)
+        if not futures:
+            QTimer.singleShot(0, lambda: callback([]))
+        for future in futures:
+            future.add_done_callback(self._emit_done)
+
+    def _emit_done(self, future: Future[Any]):
+        try:
+            self._done.emit(future)
+        except RuntimeError:
+            pass  # Deleted with its parent before the future was done.
+
+    def _on_done(self, future: Future[Any]):
+        if future.exception() is not None:
+            self._errors.append(future.exception())  # type: ignore[arg-type]
+        self._left -= 1
+        if self._left == 0:
+            self._callback(self._errors)
+            self.deleteLater()
+
+
+def call_when_done(
+    futures: Sequence[Future[Any]],
+    parent: QObject,
+    callback: Callable[[list[BaseException]], None],
+) -> None:
+    """Call ``callback`` with the errors of ``futures`` once all are done.
+
+    ``callback`` runs on the Qt thread of ``parent``, however the futures
+    finish; nothing is called if ``parent`` is deleted first.
+    """
+    _FuturesWatcher(futures, parent, callback)
 
 
 def _format_number(value: float, datatype: type | None) -> str:

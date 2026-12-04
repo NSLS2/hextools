@@ -1290,7 +1290,7 @@ environments:
       - conda: https://conda.anaconda.org/conda-forge/noarch/zict-3.0.0-pyhd8ed1ab_1.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/zipp-4.1.2-pyh5ded981_0.conda
       - pypi: ./
-      - pypi: git+https://github.com/jwlodek/ntnda-qt-viewer?rev=main#4cc46190c3f28ec6d2171076ad5ea48a84a35318
+      - pypi: git+https://github.com/jwlodek/ntnda-qt-viewer?rev=v0.0.5#a3373b21f48e1cd01bdac774f5f3656e1100edfe
       - pypi: https://files.pythonhosted.org/packages/32/36/4c242f81fdcbfa4fb62a5645f6af79191f4097a0577bd5460c24f19cc4ef/pyqtgraph-0.14.0-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/5d/32/6e723c9fa2847ba268c02377f75a4ae3432ec82fcf1e9776e2b9ca5f18e7/suitcase_utils-0.5.3-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/7c/60/998d447c893f31d8967c6e17cd018423bde995602240bf72b8f0aa58fd83/bluesky_widgets-0.0.18-py3-none-any.whl
@@ -3219,7 +3219,7 @@ environments:
       - conda: https://conda.anaconda.org/conda-forge/noarch/zict-3.0.0-pyhd8ed1ab_1.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/zipp-4.1.2-pyh5ded981_0.conda
       - pypi: ./
-      - pypi: git+https://github.com/jwlodek/ntnda-qt-viewer?rev=main#4cc46190c3f28ec6d2171076ad5ea48a84a35318
+      - pypi: git+https://github.com/jwlodek/ntnda-qt-viewer?rev=v0.0.5#a3373b21f48e1cd01bdac774f5f3656e1100edfe
       - pypi: https://files.pythonhosted.org/packages/32/36/4c242f81fdcbfa4fb62a5645f6af79191f4097a0577bd5460c24f19cc4ef/pyqtgraph-0.14.0-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/5d/32/6e723c9fa2847ba268c02377f75a4ae3432ec82fcf1e9776e2b9ca5f18e7/suitcase_utils-0.5.3-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/7c/60/998d447c893f31d8967c6e17cd018423bde995602240bf72b8f0aa58fd83/bluesky_widgets-0.0.18-py3-none-any.whl
@@ -3896,7 +3896,7 @@ environments:
       - conda: https://conda.anaconda.org/conda-forge/noarch/zict-3.0.0-pyhd8ed1ab_1.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/zipp-4.1.2-pyh5ded981_0.conda
       - pypi: ./
-      - pypi: git+https://github.com/jwlodek/ntnda-qt-viewer?rev=main#4cc46190c3f28ec6d2171076ad5ea48a84a35318
+      - pypi: git+https://github.com/jwlodek/ntnda-qt-viewer?rev=v0.0.5#a3373b21f48e1cd01bdac774f5f3656e1100edfe
       - pypi: https://files.pythonhosted.org/packages/32/36/4c242f81fdcbfa4fb62a5645f6af79191f4097a0577bd5460c24f19cc4ef/pyqtgraph-0.14.0-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/5d/32/6e723c9fa2847ba268c02377f75a4ae3432ec82fcf1e9776e2b9ca5f18e7/suitcase_utils-0.5.3-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/7c/60/998d447c893f31d8967c6e17cd018423bde995602240bf72b8f0aa58fd83/bluesky_widgets-0.0.18-py3-none-any.whl
@@ -4572,7 +4572,7 @@ environments:
       - conda: https://conda.anaconda.org/conda-forge/noarch/zict-3.0.0-pyhd8ed1ab_1.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/zipp-4.1.2-pyh5ded981_0.conda
       - pypi: ./
-      - pypi: git+https://github.com/jwlodek/ntnda-qt-viewer?rev=main#4cc46190c3f28ec6d2171076ad5ea48a84a35318
+      - pypi: git+https://github.com/jwlodek/ntnda-qt-viewer?rev=v0.0.5#a3373b21f48e1cd01bdac774f5f3656e1100edfe
       - pypi: https://files.pythonhosted.org/packages/32/36/4c242f81fdcbfa4fb62a5645f6af79191f4097a0577bd5460c24f19cc4ef/pyqtgraph-0.14.0-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/5d/32/6e723c9fa2847ba268c02377f75a4ae3432ec82fcf1e9776e2b9ca5f18e7/suitcase_utils-0.5.3-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/7c/60/998d447c893f31d8967c6e17cd018423bde995602240bf72b8f0aa58fd83/bluesky_widgets-0.0.18-py3-none-any.whl
@@ -5859,7 +5859,7 @@ environments:
       - conda: https://conda.anaconda.org/conda-forge/noarch/zict-3.0.0-pyhd8ed1ab_1.conda
       - conda: https://conda.anaconda.org/conda-forge/noarch/zipp-4.1.2-pyh5ded981_0.conda
       - pypi: ./
-      - pypi: git+https://github.com/jwlodek/ntnda-qt-viewer?rev=main#4cc46190c3f28ec6d2171076ad5ea48a84a35318
+      - pypi: git+https://github.com/jwlodek/ntnda-qt-viewer?rev=v0.0.5#a3373b21f48e1cd01bdac774f5f3656e1100edfe
       - pypi: https://files.pythonhosted.org/packages/32/36/4c242f81fdcbfa4fb62a5645f6af79191f4097a0577bd5460c24f19cc4ef/pyqtgraph-0.14.0-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/5d/32/6e723c9fa2847ba268c02377f75a4ae3432ec82fcf1e9776e2b9ca5f18e7/suitcase_utils-0.5.3-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/7c/60/998d447c893f31d8967c6e17cd018423bde995602240bf72b8f0aa58fd83/bluesky_widgets-0.0.18-py3-none-any.whl
@@ -21901,16 +21901,16 @@ packages:
   - bluesky-widgets ; extra == 'gui'
   - docstring-parser ; extra == 'gui'
   - matplotlib ; extra == 'gui'
-  - ntnda-qt-viewer @ git+https://github.com/jwlodek/ntnda-qt-viewer@main ; extra == 'gui'
+  - ntnda-qt-viewer @ git+https://github.com/jwlodek/ntnda-qt-viewer@v0.0.5 ; extra == 'gui'
   - pexpect ; extra == 'gui'
   - pyqtgraph ; extra == 'gui'
   - pyside6 ; extra == 'gui'
   - qtpy ; extra == 'gui'
   - tiled[client] ; extra == 'gui'
   requires_python: '>=3.11'
-- pypi: git+https://github.com/jwlodek/ntnda-qt-viewer?rev=main#4cc46190c3f28ec6d2171076ad5ea48a84a35318
+- pypi: git+https://github.com/jwlodek/ntnda-qt-viewer?rev=v0.0.5#a3373b21f48e1cd01bdac774f5f3656e1100edfe
   name: ntnda-qt-viewer
-  version: 0.0.3.dev26+g4cc46190c
+  version: 0.0.5
   requires_dist:
   - aioca>=2.0
   - p4p>=4.2.2
