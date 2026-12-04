@@ -337,6 +337,15 @@ def test_slits_control_groups_blades_gaps_and_centers(app, RE, namespace):
         ]
         assert all(c._tweak is not None for g in widget.groups for c in g.controls)
         assert all(c._readback is not None for g in widget.groups for c in g.controls)
+        assert all(c._direct for g in widget.groups for c in g.controls)
+    finally:
+        widget.close()
+
+
+def test_slits_control_can_move_by_plans(app, RE, namespace):
+    widget = QtSlitsControl("slits", _client(RE, namespace), direct=False)
+    try:
+        assert not any(c._direct for g in widget.groups for c in g.controls)
     finally:
         widget.close()
 

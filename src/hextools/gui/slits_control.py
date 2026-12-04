@@ -66,6 +66,10 @@ class QtSlitsControl(QWidget):
         Initial tweak step for every motion.
     stacked : bool, optional
         Put the blades above the gap and center motions instead of beside them.
+    direct : bool, optional
+        Move the slits with :meth:`RunEngineClient.set_value`, bypassing the
+        RunEngine, rather than by running plans; see :class:`QtMovableGroup`.
+        Default: True.
     """
 
     def __init__(
@@ -76,6 +80,7 @@ class QtSlitsControl(QWidget):
         precision: int = 3,
         tweak: float = 0.1,
         stacked: bool = False,
+        direct: bool = True,
         parent=None,
     ):
         super().__init__(parent)
@@ -100,6 +105,7 @@ class QtSlitsControl(QWidget):
                 title=group_title,
                 precision=precision,
                 tweak=tweak,
+                direct=direct,
             )
             grid.addWidget(group, row, col, span, 1, Qt.AlignmentFlag.AlignTop)
             self.groups.append(group)
@@ -135,7 +141,7 @@ class QtSlitsSelector(QWidget):
         Device name of each set of slits to its display title, in order.
     re_client : RunEngineClient
         Runs the moves, and describes and reads the slits.
-    stacked : bool, optional
+    stacked, direct : bool, optional
         Passed to each :class:`QtSlitsControl`.
     """
 
@@ -144,11 +150,13 @@ class QtSlitsSelector(QWidget):
         slits: Mapping[str, str],
         re_client: RunEngineClient,
         stacked: bool = True,
+        direct: bool = True,
         parent=None,
     ):
         super().__init__(parent)
         self._re_client = re_client
         self._stacked = stacked
+        self._direct = direct
         self.controls: dict[str, QtSlitsControl] = {}
 
         self._combo = QComboBox()
@@ -181,6 +189,7 @@ class QtSlitsSelector(QWidget):
                 self._re_client,
                 title=self._combo.itemText(index),
                 stacked=self._stacked,
+                direct=self._direct,
             )
             self.controls[path] = control
             self._pages.addWidget(control)
