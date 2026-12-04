@@ -12,11 +12,12 @@ import yaml
 from annotated_types import Ge, Gt
 from bluesky.protocols import Movable, Readable
 from ophyd_async.core import Device, DeviceVector, init_devices, soft_signal_rw
-from ophyd_async.sim import SimMotor
+from ophyd_async.sim import SimMotor, SimPointDetector
 
 from hextools.catalog import (
     Units,
     device_registry,
+    hint_mismatch,
     plan_catalog,
     to_value,
     type_expr,
@@ -258,3 +259,42 @@ def test_write_catalog_writes_both_documents(namespace, tmp_path):
     _assert_valid(registry)
     assert "scan" in catalog["plans"]
     assert "motor" in registry["devices"]
+
+
+@dataclasses.dataclass
+class _Spot:
+    x: float
+
+
+@pytest.mark.parametrize(
+    ("hint", "target"),
+    [
+        (int, float),
+        (bool, bool | None),
+        (Annotated[float, Ge(1)], Annotated[float, Gt(0)]),
+        (tuple[int, int], list[float]),
+        (list[SimMotor], Sequence[Movable]),
+        (SimMotor, Movable | list[Movable]),
+        (_Spot | None, _Spot | None),
+        (Any, Readable),
+    ],
+)
+def test_hints_whose_values_all_fit_a_type(hint, target):
+    assert hint_mismatch(hint, type_expr(target)) is None
+
+
+@pytest.mark.parametrize(
+    ("hint", "target", "reason"),
+    [
+        (float, int, "may not be an integer"),
+        (int | None, int, "may be None"),
+        (Annotated[float, Ge(0)], Annotated[float, Gt(0)], "exclusive minimum 0"),
+        (list[float], tuple[float, float], "is not"),
+        (SimMotor, Slits, "SimMotor is not one of"),
+        (SimPointDetector, Movable, "SimPointDetector is not Movable"),
+        (str, _Spot, "is not"),
+    ],
+)
+def test_hints_whose_values_may_not_fit_a_type(hint, target, reason):
+    mismatch = hint_mismatch(hint, type_expr(target))
+    assert mismatch is not None and reason in mismatch

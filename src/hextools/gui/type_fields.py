@@ -23,6 +23,7 @@ Types no form can build (``any``) get no field.
 
 from __future__ import annotations
 
+import dataclasses
 import enum
 import html
 from collections.abc import Callable, Mapping, Sequence
@@ -95,6 +96,9 @@ class TypeField(QWidget):
 
     #: Whether the field is laid out on its own, rather than in a form row.
     wide = False
+
+    #: Whether forms leave the field out, e.g. as its value isn't entered.
+    hidden = False
 
     def __init__(self, expr: TypeExpr, required: bool, parent=None):
         super().__init__(parent)
@@ -1047,6 +1051,144 @@ def _option_label(expr: TypeExpr) -> str:
     return _KIND_LABELS.get(str(kind), str(kind).title())
 
 
+# -- Values from callbacks -------------------------------------------------------------
+
+
+class CallbackField(TypeField):
+    """A parameter whose value comes from a callback, called when it is read.
+
+    It has no input, so forms leave it out. The value is converted as
+    :func:`form_value_of` does, and checked against the type.
+
+    Parameters
+    ----------
+    expr : TypeExpr
+        The parameter's type.
+    callback : Callable[[], Any]
+        Returns the value; called with no arguments.
+    re_client : RunEngineClient
+        Whose device registry names and validates devices.
+    """
+
+    hidden = True
+
+    def __init__(
+        self,
+        expr: TypeExpr,
+        callback: Callable[[], Any],
+        re_client: RunEngineClient,
+        parent=None,
+    ):
+        super().__init__(expr, required=True, parent=parent)
+        self.callback = callback
+        self._re_client = re_client
+
+    def value(self) -> Any:
+        try:
+            value = form_value_of(self.callback(), self._re_client)
+        except Exception as error:
+            raise ValueError(f"could not be found: {error}") from error
+        reason = value_mismatch(self.expr, value, self._re_client)
+        if reason is not None:
+            raise ValueError(f"was given a bad value: {reason}")
+        return value
+
+    def set_value(self, value: Any) -> None:
+        """Ignore ``value``: the callback provides it."""
+
+
+def form_value_of(value: Any, re_client: RunEngineClient) -> Any:
+    """Return a Python value as a field would give it, for a plan call.
+
+    Devices become :class:`DeviceName`, by their name in the client's registry,
+    dataclass instances :class:`RecordValue`, and numpy scalars Python ones;
+    containers are converted item by item.
+
+    Raises
+    ------
+    ValueError
+        If ``value`` is a device the registry doesn't have.
+    """
+    if isinstance(value, DeviceName | RecordValue | enum.Enum):
+        return value
+    if value is None or isinstance(value, bool | int | float | str):
+        return value
+    if getattr(value, "ndim", None) == 0 and hasattr(value, "item"):
+        return value.item()  # numpy scalar
+    if isinstance(value, list | tuple):
+        return type(value)(form_value_of(v, re_client) for v in value)
+    if isinstance(value, Mapping):
+        return {k: form_value_of(v, re_client) for k, v in value.items()}
+    if dataclasses.is_dataclass(value) and not isinstance(value, type):
+        cls = type(value)
+        fields = {
+            f.name: form_value_of(getattr(value, f.name), re_client)
+            for f in dataclasses.fields(value)
+            if f.init
+        }
+        return RecordValue(f"{cls.__module__}.{cls.__qualname__}", fields)
+    name = getattr(value, "name", None)
+    if isinstance(name, str) and name:
+        try:
+            return DeviceName(re_client.device_registry.canonical(name))
+        except KeyError:
+            raise ValueError(f"{name!r} is not in the device registry") from None
+    return value
+
+
+def value_mismatch(
+    expr: TypeExpr, value: Any, re_client: RunEngineClient
+) -> str | None:
+    """Return why a field-form ``value`` doesn't fit ``expr``, or None if it does.
+
+    Unlike :func:`~hextools.catalog.model.type_mismatch`, devices are checked
+    too: each must be a :class:`DeviceName` of a registry device of its type.
+    """
+    reason = type_mismatch(expr, _plain(value))
+    return reason if reason is not None else _devices_mismatch(expr, value, re_client)
+
+
+def _devices_mismatch(
+    expr: TypeExpr, value: Any, re_client: RunEngineClient
+) -> str | None:
+    kind = expr.get("kind")
+    if kind == "device":
+        if not isinstance(value, DeviceName):
+            return f"{value!r} is not a device"
+        try:
+            check_device(re_client, value, expr)
+        except ValueError as error:
+            return str(error).replace("has no", "there is no", 1)
+        return None
+    if kind == "optional":
+        return (
+            None if value is None else _devices_mismatch(expr["of"], value, re_client)
+        )
+    if kind == "union":
+        if any(
+            value_mismatch(option, value, re_client) is None
+            for option in expr.get("options", [])
+        ):
+            return None
+        return f"{value!r} fits none of its types"
+    if kind == "sequence":
+        items = [(expr["items"], v) for v in value]
+    elif kind == "tuple":
+        items = list(zip(expr["items"], value, strict=False))
+    elif kind == "mapping":
+        items = [(expr["values"], v) for v in value.values()]
+    elif kind == "record":
+        fields = value.fields if isinstance(value, RecordValue) else value
+        types = {f["name"]: f["type"] for f in expr.get("fields", [])}
+        items = [(types[k], v) for k, v in fields.items() if k in types]
+    else:
+        return None
+    for item_expr, item in items:
+        if (reason := _devices_mismatch(item_expr, item, re_client)) is not None:
+            return reason
+    return None
+
+
 # -- Forms -----------------------------------------------------------------------------
 
 
@@ -1068,7 +1210,7 @@ def field_form(
     descriptions: Mapping[str, str] | None = None,
     nested: bool = False,
 ) -> QWidget:
-    """Lay out named fields in order, one labelled row each.
+    """Lay out named fields in order, one labelled row each, except hidden ones.
 
     Labels of fields taller than a line, such as lists, sit at their first line.
     A top-level form puts a line between fields and bolds their labels, so it is
@@ -1085,8 +1227,14 @@ def field_form(
     form.setHorizontalSpacing(12)
     form.setVerticalSpacing(6)
     form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
-    for i, (name, field) in enumerate(fields.items()):
-        if i and not nested:
+    shown = 0
+    for name, field in fields.items():
+        if field.hidden:
+            field.setParent(widget)  # Owned by the form, but never shown.
+            field.hide()
+            continue
+        shown += 1
+        if shown > 1 and not nested:
             line = QFrame()
             line.setObjectName("TypeFieldSeparator")
             line.setFrameShape(QFrame.Shape.HLine)

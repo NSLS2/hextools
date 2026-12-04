@@ -102,6 +102,10 @@ Live views of the four Kinetix detectors, including a **Dual Cam** view that
 shows two detectors side by side, and the tomography plans: **Flyscan**,
 **1D Step**, **2D Step**, **Radiography** and **Alignment**.
 
+The plans use the detector(s) of the selected detector view, so their forms
+have no detector field: select **Dual Cam** to run a plan with both of its
+detectors. **Alignment** takes a single detector, so it refuses **Dual Cam**.
+
 ### EDXD
 
 ![The EDXD tab](_static/screenshots/gui_edxd.png)
@@ -127,7 +131,8 @@ errors are not suppressed.
 
 ### XRD
 
-The live Perkin Elmer area detector image.
+The live Perkin Elmer area detector image, and the XRD plans, which use the
+selected detector view's detector, as on the Tomography tab.
 
 ### Detector viewers
 

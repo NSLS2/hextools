@@ -343,15 +343,20 @@ When the user presses **Run Now**, the widget:
 
 | Annotation                                          | Form field                                                                    |
 | --------------------------------------------------- | ----------------------------------------------------------------------------- |
-| `int`, `float`, `str` (or `... \| None`)           | Text box, validated as a number for `int`/`float`.                             |
+| `int`, `float`, `str` (or `... \| None`)           | Text box, validated as a number for `int`/`float`, and against `Annotated` bounds. |
 | `bool`                                              | Checkbox.                                                                     |
-| An `Enum` (e.g. `StrictEnum`)                       | Drop-down list of the enum's values.                                          |
+| An `Enum` or a `Literal`                            | Drop-down list of the values (with a blank entry if optional).               |
 | `list[float]`, `list[int]`, `list[str]`             | Text box taking comma-separated values.                                       |
-| A device class, or a union of them, **required**    | Drop-down of the session's devices of that type.                              |
-| `list[DeviceClass]` (or `list[A \| B]`)             | Growable list of device drop-downs with a **+** button.                        |
+| A device class or protocol, or a union of classes   | Drop-down of the session's devices of that type, starting blank.              |
+| Any other `list[...]` (devices, enums, records, ...) | Growable rows of the item's field with **+**/**−**; device rows are unique.  |
+| `tuple[A, B]`                                       | A field per item; multi-line items (e.g. records) are boxed one per item.     |
+| `dict[str, ...]`                                    | Growable key/value rows.                                                      |
+| A dataclass (a *record*)                            | A sub-form with a field per dataclass field, marked by a bar on its left.     |
+| A union, e.g. `Movable \| list[Movable]`            | A drop-down choosing the option, beside that option's field.                  |
+| A parameter given in `value_callbacks`              | *No field*: a callback provides it on submission (see below).                 |
 | A parameter bound by `functools.partial` in the profile | *No field*: the profile fills it in.                                      |
 | A device class with default `None`                  | *No field*: the plan handles `None` itself.                                   |
-| `*args`, `**kwargs`, anything else                  | *No field*.                                                                   |
+| `*args`, `**kwargs`, `Any`, anything else           | *No field*.                                                                   |
 
 Other details:
 
@@ -363,6 +368,32 @@ Other details:
   "Exposure Time"). Choose parameter names with that in mind.
 - Tooltips come from the numpydoc `Parameters` section.
 - Device drop-downs update as devices appear in or disappear from the session.
+
+`src/hextools/plans/examples.py` has plans with nested types (records, tuples
+of records, unions, lists of lists, ...) for checking the generated forms; the
+profile loads them in CI/mock mode.
+
+### Values from callbacks
+
+A parameter can take its value from a callback instead of the form, e.g. the
+camera chosen elsewhere in the window. Pass `value_callbacks`, by parameter
+name; each callback is called with no arguments when the plan is run, queued or
+saved:
+
+```python
+def selected_camera() -> AreaDetector:
+    return cameras.current_detector()
+
+QtPlanWidget(re_client, "take_radiograph", value_callbacks={"detector": selected_camera})
+```
+
+The parameter has no entry in the form. The returned value is checked
+against the parameter's type on submission; devices may be returned as
+objects (named by the device registry) and records as dataclass instances. If
+the callback has a return type hint, the widget checks at construction that
+every value of that type fits the parameter, and raises `TypeError` if not
+(e.g. `-> float` for an `int` parameter, `-> int | None` for a required one,
+or `-> Motor` for a detector parameter).
 
 If a plan's natural signature doesn't map well onto a form (for example it
 takes `*args` like `bp.scan`), write a thin wrapper with an explicit signature,

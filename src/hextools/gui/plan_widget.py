@@ -8,6 +8,9 @@ a comma-separated text field, other lists growable rows of their item type
 (unique for devices), records a sub-form of their fields, and so on. Fields are
 laid out in the order of the plan's parameters.
 
+Parameters can instead take their values from callbacks, called on submission
+(see ``value_callbacks``); the form has no entry for them.
+
 A *single* device parameter that defaults to ``None`` is treated as auto-resolved
 by the plan at run time and is omitted from the form, and a required parameter
 whose type no form can build offers any device.
@@ -20,6 +23,7 @@ running, and **Add to Queue** adds it to the client's plan queue.
 
 from __future__ import annotations
 
+import inspect
 from collections.abc import Callable, Mapping
 from typing import Any
 
@@ -35,7 +39,8 @@ from qtpy.QtWidgets import (
     QWidget,
 )
 
-from hextools.catalog.model import NO_DEFAULT, Parameter
+from hextools.catalog.generate import hint_mismatch
+from hextools.catalog.model import NO_DEFAULT, Parameter, PlanDescription
 from hextools.gui._client_signals import QtCatalog, QtQueueStatus
 from hextools.gui.plan_errors import show_plan_error
 from hextools.gui.run_engine_clients import (
@@ -50,6 +55,7 @@ from hextools.gui.run_engine_clients import (
 )
 from hextools.gui.type_fields import (
     UNSET,
+    CallbackField,
     DeviceField,
     TypeField,
     build_field,
@@ -66,6 +72,52 @@ def _auto_resolved(param: Parameter) -> bool:
         and param.has_default
         and param.default is None
     )
+
+
+def _check_value_callbacks(
+    plan: PlanDescription, callbacks: Mapping[str, Callable[[], Any]]
+) -> None:
+    """Check each callback is for a parameter, and its return hint fits its type.
+
+    Raises
+    ------
+    ValueError
+        If a callback is for no parameter, or ``*args``/``**kwargs``.
+    TypeError
+        If a callback's return type hint doesn't fit its parameter's type.
+    """
+    params = {p.name: p for p in plan.parameters}
+    for name, callback in callbacks.items():
+        param = params.get(name)
+        if param is None or param.kind in ("var_positional", "var_keyword"):
+            raise ValueError(f"Plan {plan.name!r} has no parameter {name!r} to set")
+        if not callable(callback):
+            raise TypeError(f"The value callback for {name!r} is not callable")
+        hint = _return_hint(callback, name)
+        if hint is inspect.Signature.empty:
+            continue
+        reason = hint_mismatch(hint, param.type)
+        if reason is not None:
+            raise TypeError(
+                f"The value callback for {name!r} returns {_hint_name(hint)}, "
+                f"which may not fit the parameter: {reason}"
+            )
+
+
+def _return_hint(callback: Callable[[], Any], name: str) -> Any:
+    try:
+        signature = inspect.signature(callback, eval_str=True)
+    except (TypeError, ValueError):
+        return inspect.Signature.empty  # e.g. a builtin with no signature
+    except NameError as error:
+        raise TypeError(
+            f"The value callback for {name!r} has hints that can't be resolved: {error}"
+        ) from None
+    return signature.return_annotation
+
+
+def _hint_name(hint: Any) -> str:
+    return getattr(hint, "__name__", None) or repr(hint).replace("typing.", "")
 
 
 class _VerticalScrollArea(QScrollArea):
@@ -124,11 +176,21 @@ class QtPlanWidget(QWidget):
         Show a **Save** button, instead of **Add to Queue** and **Run Now**, that
         calls ``on_save`` with the plan's arguments by name, then closes the
         form. If it raises, the form stays open and shows why.
+    value_callbacks : Mapping[str, Callable[[], Any]], optional
+        Parameters to take from a callback instead of the form, by name. Each
+        callback is called with no arguments when the plan is run, queued or
+        saved, and its value checked against the parameter's type (devices may
+        be given as objects, and records as dataclass instances). A callback
+        with a return type hint must return values of the parameter's type.
 
     Raises
     ------
     KeyError
         If the client has no plan called ``plan_name``.
+    ValueError
+        If a value callback is for a parameter the plan doesn't have.
+    TypeError
+        If a value callback's return type hint doesn't fit its parameter's type.
     """
 
     def __init__(
@@ -139,11 +201,13 @@ class QtPlanWidget(QWidget):
         *,
         title: str | None = None,
         on_save: Callable[[dict[str, Any]], None] | None = None,
+        value_callbacks: Mapping[str, Callable[[], Any]] | None = None,
     ):
         super().__init__(parent)
         self._re_client = re_client
         self._plan_name = plan_name
         self._on_save = on_save
+        self._value_callbacks = dict(value_callbacks or {})
         try:
             self._plan = re_client.plan_catalog[plan_name]
         except KeyError:
@@ -151,6 +215,7 @@ class QtPlanWidget(QWidget):
                 f"No plan called {plan_name!r} in the RunEngine client's plan "
                 "catalog; is it defined or imported in the profile namespace?"
             ) from None
+        _check_value_callbacks(self._plan, self._value_callbacks)
         #: Each parameter's input field, by name, in signature order.
         self.fields: dict[str, TypeField] = {}
 
@@ -263,6 +328,11 @@ class QtPlanWidget(QWidget):
     def _build_fields(self, vbox: QVBoxLayout):
         descriptions = {}
         for param in self._plan.parameters:
+            if param.name in self._value_callbacks:
+                self.fields[param.name] = CallbackField(
+                    param.type, self._value_callbacks[param.name], self._re_client
+                )
+                continue
             if param.kind in ("var_positional", "var_keyword") or _auto_resolved(param):
                 continue
             field = build_field(

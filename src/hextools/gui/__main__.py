@@ -15,7 +15,7 @@ import asyncio
 import atexit
 import os
 import time as ttime
-from collections.abc import Hashable
+from collections.abc import Callable, Hashable
 from pathlib import Path
 from typing import Any
 
@@ -40,6 +40,7 @@ from qtpy.QtWidgets import (
 )
 from tiled.structures.core import Spec
 
+from hextools.catalog.model import PlanDescription
 from hextools.gui._client_signals import QtRunEngineState
 from hextools.gui._theme import apply_bnl_theme, saved_theme
 from hextools.gui.available_devices import QtAvailableDevices
@@ -57,6 +58,7 @@ from hextools.gui.queue_controls import QtQueueControls
 from hextools.gui.queue_editor import QtQueuePage
 from hextools.gui.re_execution_controls import QtReExecutionControls
 from hextools.gui.run_engine_clients import (
+    DeviceName,
     InProcessRunEngineClient,
     RunEngineClient,
 )
@@ -96,12 +98,62 @@ def default_plan_queue_file() -> Path:
     return _state_file("plan_queue")
 
 
-def _plan_tabs(re_client: RunEngineClient, plans: dict[str, str]) -> QTabWidget:
-    """Tabs of :class:`QtPlanWidget`, by tab label to plan name."""
+#: Plan parameters filled from the selected detector viewer, rather than the form.
+DETECTOR_PARAMETERS = ("detectors", "detector", "det")
+
+
+def _plan_tabs(
+    re_client: RunEngineClient,
+    plans: dict[str, str],
+    detectors: QtTabbedDetectorsWidget | None = None,
+) -> QTabWidget:
+    """Tabs of :class:`QtPlanWidget`, by tab label to plan name.
+
+    With ``detectors``, a plan's detector parameter (see
+    :data:`DETECTOR_PARAMETERS`) is the detector(s) of its selected tab when
+    the plan is submitted, instead of a form field.
+    """
     tabs = QTabWidget()
     for label, plan in plans.items():
-        tabs.addTab(QtPlanWidget(re_client, plan), label)
+        callbacks = {}
+        if detectors is not None:
+            callbacks = selected_detector_callbacks(
+                re_client.plan_catalog[plan], detectors
+            )
+        tabs.addTab(QtPlanWidget(re_client, plan, value_callbacks=callbacks), label)
     return tabs
+
+
+def selected_detector_callbacks(
+    plan: PlanDescription, detectors: QtTabbedDetectorsWidget
+) -> dict[str, Callable[[], Any]]:
+    """Value callbacks giving ``plan``'s detector parameter the selected viewer's.
+
+    A list parameter gets every detector in the selected tab (e.g. both of a
+    combined tab); a single detector parameter needs a tab of one detector.
+    """
+    for param in plan.parameters:
+        if param.name not in DETECTOR_PARAMETERS:
+            continue
+        expr = param.type
+        if expr.get("kind") == "optional":
+            expr = expr["of"]
+        many = expr.get("kind") == "sequence"
+
+        def selected(many: bool = many) -> Any:
+            names = detectors.selected_detectors()
+            if not names:
+                raise ValueError("no detector viewer is selected")
+            if many:
+                return [DeviceName(name) for name in names]
+            if len(names) > 1:
+                raise ValueError(
+                    "the plan takes one detector; select a single detector's viewer"
+                )
+            return DeviceName(names[0])
+
+        return {param.name: selected}
+    return {}
 
 
 class QtTomographyView(QWidget):
@@ -137,7 +189,8 @@ class QtTomographyView(QWidget):
         )
         top.addWidget(detectors, stretch=3)
 
-        # Side column: a tabbed selector offering the tomography plans.
+        # Side column: a tabbed selector offering the tomography plans, which
+        # take the selected viewer's detectors.
         plan_tabs = _plan_tabs(
             re_client,
             {
@@ -149,6 +202,7 @@ class QtTomographyView(QWidget):
                 "Radiography": "take_radiograph",
                 "Alignment": "tomo_alignment_scan",
             },
+            detectors,
         )
 
         side = QVBoxLayout()
@@ -269,6 +323,7 @@ class QtXRDView(QWidget):
                 "2D Scan": "xrd_scan_2d",
                 "Radiography": "take_radiograph",
             },
+            detectors,
         )
         side = QVBoxLayout()
         side.addWidget(plan_tabs, stretch=1)

@@ -198,6 +198,16 @@ class QtTabbedDetectorsWidget(QTabWidget):
         window.show()
         self._sync_running()
 
+    def selected_detectors(self) -> list[str]:
+        """Return the names of the detectors in the current tab, if one is shown.
+
+        A combined tab gives each of its detectors, in order.
+        """
+        index = self.currentIndex()
+        if index < 0 or not self.isTabVisible(index):
+            return []
+        return list(self._tab_names.get(self.currentWidget(), []))
+
     def _tab(self, label: str) -> QWidget:
         for tab in self._tab_names:
             index = self.indexOf(tab)

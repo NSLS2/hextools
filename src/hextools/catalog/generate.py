@@ -16,6 +16,7 @@ import enum
 import functools
 import inspect
 import math
+import pydoc
 import re
 import types
 import typing
@@ -43,7 +44,7 @@ from ophyd_async.core import (
     SignalX,
 )
 
-from hextools.catalog.model import SCHEMA_VERSION
+from hextools.catalog.model import SCHEMA_VERSION, type_mismatch
 from hextools.catalog.namespace import SIGNAL_TYPES as _SIGNAL_TYPES
 from hextools.catalog.namespace import is_connected, is_device_type
 from hextools.catalog.namespace import iter_children as _iter_children
@@ -111,6 +112,182 @@ def qualified_name(obj: Any) -> str | None:
 def type_expr(hint: Any) -> dict[str, Any]:
     """Return the type expression for a Python type hint."""
     return _type_expr(hint, set())
+
+
+def hint_mismatch(hint: Any, expr: dict[str, Any]) -> str | None:
+    """Return why a value of type ``hint`` may not fit type ``expr``, or None.
+
+    None means every value of ``hint`` fits ``expr``: e.g. ``int`` fits
+    ``float | None``, a device class fits a device type its class or protocols
+    satisfy, and an ``Annotated`` bound fits a looser bound. ``Any`` fits
+    anything, but nothing else fits a type with no catalog form.
+    """
+    if hint is typing.Any:
+        return None
+    return _subtype_mismatch(type_expr(hint), expr)
+
+
+def _subtype_mismatch(source: dict[str, Any], target: dict[str, Any]) -> str | None:
+    """Return why values of type ``source`` may not fit ``target``, or None."""
+    s, t = source.get("kind"), target.get("kind")
+    if t == "any":
+        return None
+    if s == "any":
+        return f"{source.get('python', 'it')} has no catalog type to check"
+    if s == "literal":
+        for value in source.get("values", []):
+            if (reason := type_mismatch(target, value)) is not None:
+                return reason
+        return None
+    if s == "enum":
+        for choice in source.get("choices", []):
+            if (reason := type_mismatch(target, choice["value"])) is not None:
+                return f"{source['name']} has a choice that doesn't fit: {reason}"
+        return None
+    if t == "optional":
+        inner = source["of"] if s == "optional" else source
+        return _subtype_mismatch(inner, target["of"])
+    if s == "optional":
+        return "it may be None"
+    if s == "union":
+        for option in source.get("options", []):
+            if (reason := _subtype_mismatch(option, target)) is not None:
+                return reason
+        return None
+    if t == "union":
+        options = target.get("options", [])
+        if any(_subtype_mismatch(source, option) is None for option in options):
+            return None
+        return f"{_kind_name(source)} fits none of the options"
+    if s == "boolean" or t == "boolean":
+        return None if s == t else f"{_kind_name(source)} is not a boolean"
+    if t in ("integer", "number") and s in ("integer", "number"):
+        if t == "integer" and s == "number":
+            return "a number may not be an integer"
+        return _bounds_mismatch(
+            source,
+            target,
+            ("minimum", "exclusive_minimum", "maximum", "exclusive_maximum"),
+        ) or (
+            None
+            if target.get("step") in (None, source.get("step"))
+            else f"values may not be multiples of {target['step']}"
+        )
+    if s == t == "string":
+        return _bounds_mismatch(source, target, ("min_length", "max_length"))
+    if t == "sequence" and s in ("sequence", "tuple"):
+        items = source["items"] if s == "tuple" else [source["items"]]
+        for item in items:
+            if (reason := _subtype_mismatch(item, target["items"])) is not None:
+                return f"an item may not fit: {reason}"
+        if s == "tuple":
+            return _length_fits(len(source["items"]), target)
+        return _bounds_mismatch(source, target, ("min_items", "max_items"))
+    if s == t == "tuple":
+        if len(source["items"]) != len(target["items"]):
+            return f"it has {len(source['items'])} items, not {len(target['items'])}"
+        for i, (a, b) in enumerate(
+            zip(source["items"], target["items"], strict=True), start=1
+        ):
+            if (reason := _subtype_mismatch(a, b)) is not None:
+                return f"item {i} may not fit: {reason}"
+        return None
+    if s == t == "mapping":
+        if (
+            reason := _subtype_mismatch(source["values"], target["values"])
+        ) is not None:
+            return f"a value may not fit: {reason}"
+        return None
+    if s == t == "record":
+        if source.get("name") == target.get("name"):
+            return None
+        return f"{source.get('name')} is not {target.get('name')}"
+    if s == t == "device":
+        return _device_mismatch(source, target)
+    return f"{_kind_name(source)} is not {_kind_name(target)}"
+
+
+def _kind_name(expr: dict[str, Any]) -> str:
+    kind = expr.get("kind")
+    if kind in ("enum", "record"):
+        return str(expr.get("name"))
+    if kind == "device":
+        return "a device"
+    return f"a {kind}"
+
+
+_LOWER_BOUNDS = ("minimum", "exclusive_minimum", "min_length", "min_items")
+
+
+def _bounds_mismatch(
+    source: dict[str, Any], target: dict[str, Any], keys: tuple[str, ...]
+) -> str | None:
+    """Return why ``source``'s bounds may be looser than ``target``'s, or None."""
+    for key in keys:
+        if key not in target:
+            continue
+        bound = target[key]
+        lower = key in _LOWER_BOUNDS
+        exclusive = key.startswith("exclusive_")
+        inclusive_key = key.removeprefix("exclusive_")
+        candidates = [
+            (source[k], k.startswith("exclusive_"))
+            for k in (inclusive_key, f"exclusive_{inclusive_key}")
+            if k in source
+        ]
+        tight = any(
+            (value > bound if lower else value < bound)
+            or (value == bound and (source_exclusive or not exclusive))
+            for value, source_exclusive in candidates
+        )
+        if not tight:
+            return f"it may be outside {key.replace('_', ' ')} {bound}"
+    return None
+
+
+def _length_fits(length: int, target: dict[str, Any]) -> str | None:
+    if length < target.get("min_items", 0):
+        return f"it has fewer than {target['min_items']} items"
+    if length > target.get("max_items", length):
+        return f"it has more than {target['max_items']} items"
+    return None
+
+
+def _device_mismatch(source: dict[str, Any], target: dict[str, Any]) -> str | None:
+    """Return why a device of type ``source`` may not be a ``target`` one, or None.
+
+    The source's classes and protocols are imported, to check base classes and
+    the protocols a class implements.
+    """
+    classes = [pydoc.locate(name) for name in source.get("classes", [])]
+    protocols = dict(_PROTOCOLS)
+    kinds = [c for c in classes if isinstance(c, type)]
+    kinds += [protocols[p] for p in source.get("protocols", []) if p in protocols]
+    if not kinds:
+        return "its device type can't be imported to check"
+    for cls in kinds:
+        mro_names = {qualified_name(base) for base in cls.__mro__}
+        wanted = target.get("classes")
+        if wanted and not mro_names & set(wanted):
+            return f"{cls.__name__} is not one of {', '.join(wanted)}"
+        for name in target.get("protocols", []):
+            if name in protocols and not _class_satisfies(cls, protocols[name]):
+                return f"{cls.__name__} is not {name}"
+        if issubclass(cls, _SIGNAL_TYPES) and not target.get("signals", False):
+            return f"{cls.__name__} is a signal, not a device"
+    return None
+
+
+def _class_satisfies(cls: type, protocol: type) -> bool:
+    """Whether instances of ``cls`` implement runtime ``protocol``."""
+    if protocol in cls.__mro__:
+        return True
+    try:
+        return issubclass(cls, protocol)
+    except TypeError:
+        # Protocols with data members can't be checked with issubclass.
+        members = getattr(protocol, "__protocol_attrs__", set())
+        return bool(members) and all(hasattr(cls, m) for m in members)
 
 
 def _type_expr(hint: Any, records: set[type]) -> dict[str, Any]:
