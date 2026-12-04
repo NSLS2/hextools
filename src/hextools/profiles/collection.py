@@ -462,6 +462,9 @@ sd = bpp.SupplementalData(
 RE.preprocessors.append(sd)
 
 if is_running_in_ci():
+    # Plans with nested parameter types, for checking the GUI's generated forms.
+    from hextools.plans.examples import *  # noqa: F403
+
     # The mock GeRM only counts diffraction while both shutters are open.
     germ._mock.set_shutters(fe_shutter, photon_shutter)  # noqa: SLF001
     # Start the mock devices from the beamline's most recent settings.

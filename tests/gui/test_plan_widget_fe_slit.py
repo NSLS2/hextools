@@ -12,6 +12,7 @@ from qtpy.QtWidgets import QApplication  # noqa: E402
 from hextools.devices.slits import SlitAperture
 from hextools.gui.plan_widget import QtPlanWidget  # noqa: E402
 from hextools.gui.run_engine_clients import InProcessRunEngineClient  # noqa: E402
+from hextools.gui.type_fields import ChoiceField, DeviceField  # noqa: E402
 from hextools.plans.photon_delivery import set_fe_aperture
 
 
@@ -24,13 +25,17 @@ def test_fe_slit1_form_is_one_aperture_dropdown_and_no_device_picker():
     }
     widget = QtPlanWidget(InProcessRunEngineClient(namespace), "set_fe_aperture")
     try:
-        combos = {name: combo for name, combo, _ in widget._enum_fields}
+        combos = {
+            name: field.combo
+            for name, field in widget.fields.items()
+            if isinstance(field, ChoiceField)
+        }
         assert list(combos) == ["aperture"]
         combo = combos["aperture"]
         # A required choice gets no blank entry, so the form starts on the first.
         options = [combo.itemText(i) for i in range(combo.count())]
         assert options == [a.value for a in SlitAperture]
-        assert widget._device_fields == []
+        assert not any(isinstance(f, DeviceField) for f in widget.fields.values())
 
         combo.setCurrentIndex(combo.findText("Pinhole (0.89 mm)"))
         assert combo.currentData() == "Pinhole (0.89 mm)"

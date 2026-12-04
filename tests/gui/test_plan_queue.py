@@ -248,7 +248,7 @@ def test_every_edit_notifies_subscribers_with_a_new_queue_uid(RE, devices):
         (QueueItem("count", (), {"num": 1}), "missing a required argument"),
         (QueueItem("count", ([DeviceName("det")],), {"nope": 1}), "unexpected"),
         (QueueItem("count", ([DeviceName("ghost")],)), "no device called 'ghost'"),
-        (QueueItem("count", ([DeviceName("det")],), {"num": {"a": 1}}), "serialize"),
+        (QueueItem("count", ([DeviceName("det")],), {"num": {1: 1}}), "serialize"),
     ],
 )
 def test_items_that_cannot_run_are_refused(RE, devices, item, match):

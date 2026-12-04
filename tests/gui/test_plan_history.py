@@ -242,19 +242,18 @@ def test_edit_and_rerun_prefills_the_form_and_runs_the_edited_plan(
     try:
         history._on_edit_clicked()
         (editor,) = history._editors.values()
-        (devices,) = [f for f in editor._device_fields if f["name"] == "detectors"]
-        assert devices["widget"].selected_devices() == ["det"]
-        (num,) = [w for n, _, w, _ in editor._scalar_fields if n == "num"]
+        assert editor.fields["detectors"].value() == [DeviceName("det")]
+        num = editor.fields["num"].editor
         assert num.text() == "2"
-        # md has no field and can't be passed in a plan call, so it is left out.
-        assert "md" in editor._extras_label.text()
+        # md has no field, so it is passed through unchanged.
+        assert "md=" in editor._extras_label.text()
 
         num.setText("5")
         editor._on_submit_clicked()
         QApplication.processEvents()
         (call,) = ran
         assert call.startswith("RE(count(") and "detectors=[det]" in call
-        assert "num=5" in call and "md=" not in call
+        assert "num=5" in call and "md={'note': 'kept'}" in call
     finally:
         history.close()
         QApplication.processEvents()

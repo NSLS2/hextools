@@ -12,6 +12,7 @@ from hextools.catalog.generate import qualified_name  # noqa: E402
 from hextools.devices.slits import Slits  # noqa: E402
 from hextools.gui.plan_widget import QtPlanWidget  # noqa: E402
 from hextools.gui.run_engine_clients import InProcessRunEngineClient  # noqa: E402
+from hextools.gui.type_fields import DeviceField, ScalarField  # noqa: E402
 from hextools.plans.photon_delivery import move_slits  # noqa: E402
 
 
@@ -24,7 +25,9 @@ def test_slits_form_offers_device_optional_centers_gaps_and_relative():
     widget = QtPlanWidget(InProcessRunEngineClient(namespace), "move_slits")
     try:
         scalars = {
-            name: (kind, required) for name, kind, _, required in widget._scalar_fields
+            name: (field.kind, field.required)
+            for name, field in widget.fields.items()
+            if isinstance(field, ScalarField)
         }
         for name in (
             "horizontal_center",
@@ -34,8 +37,9 @@ def test_slits_form_offers_device_optional_centers_gaps_and_relative():
         ):
             assert scalars[name] == (float, False)
         assert scalars["relative"] == (bool, False)
-        devices = {field["name"]: field for field in widget._device_fields}
-        assert qualified_name(Slits) in devices["slits"]["type"]["classes"]
+        slits = widget.fields["slits"]
+        assert isinstance(slits, DeviceField)
+        assert qualified_name(Slits) in slits.expr["classes"]
     finally:
         widget.close()
         widget.deleteLater()

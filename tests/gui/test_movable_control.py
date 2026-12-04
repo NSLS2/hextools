@@ -596,6 +596,7 @@ def test_direct_moves_set_the_movable_without_plans(app, RE, namespace, commands
         _enter(control, "2.5")
         _wait_for(app, lambda: _value(motor.user_readback) == 2.5)
         _wait_for(app, lambda: control._last_readback == 2.5)  # noqa: SLF001
+        _wait_for(app, preset.isEnabled)  # the set's completion was handled
         _tweak(control).setText("0.1")
         control._on_tweak(-1)  # relative to the readback
         _wait_for(app, lambda: _value(motor.user_readback) == pytest.approx(2.4))

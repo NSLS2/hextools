@@ -357,6 +357,9 @@ def _source(value: Any) -> str:
     if isinstance(value, dict):
         items = (f"{_source(k)}: {_source(v)}" for k, v in value.items())
         return "{" + ", ".join(items) + "}"
+    if isinstance(value, RecordValue):
+        args = ", ".join(f"{k}={_source(v)}" for k, v in value.fields.items())
+        return f"{value.name.rpartition('.')[2]}({args})"
     return repr(value)
 
 
@@ -412,6 +415,22 @@ class DeviceName(str):
     """A plan argument naming a device, rather than a plain string value."""
 
 
+@dataclass(frozen=True)
+class RecordValue:
+    """A record (dataclass) plan argument, built from its fields' values.
+
+    Parameters
+    ----------
+    name : str
+        Qualified name of the record class, e.g. ``"pkg.module.Setup"``.
+    fields : Mapping[str, Any]
+        Value of each field given, by name; the class supplies the rest.
+    """
+
+    name: str
+    fields: Mapping[str, Any]
+
+
 def check_plan_name(name: str) -> str:
     """Return ``name`` if it is a (dotted) Python name, so it is safe in a command.
 
@@ -447,21 +466,35 @@ def check_device_name(name: str) -> str:
 def serialize(value: Any) -> str:
     """Return Python source for a plan argument: a device name, or a literal.
 
+    Records are built by calling their class by name, which the session must have
+    imported.
+
     Raises
     ------
     TypeError
-        If ``value`` is not a device name, enum, bool, int, float, string, or a
-        list or tuple of those.
+        If ``value`` is not a device name, enum, None, bool, int, float, string,
+        :class:`RecordValue`, or a list, tuple or string-keyed dict of those.
     """
     if isinstance(value, DeviceName):
         return check_device_name(value)
     if isinstance(value, enum.Enum):
         value = value.value
-    if isinstance(value, bool | int | float | str):
+    if value is None or isinstance(value, bool | int | float | str):
         return repr(value)
     if isinstance(value, list | tuple):
         items = ", ".join(serialize(v) for v in value)
         return f"[{items}]" if isinstance(value, list) else f"({items},)"
+    if isinstance(value, dict):
+        if not all(isinstance(k, str) for k in value):
+            raise TypeError("Cannot serialize a dict with non-string keys")
+        items = ", ".join(f"{k!r}: {serialize(v)}" for k, v in value.items())
+        return "{" + items + "}"
+    if isinstance(value, RecordValue):
+        cls = check_plan_name(value.name.rpartition(".")[2])
+        args = ", ".join(
+            f"{check_plan_name(k)}={serialize(v)}" for k, v in value.fields.items()
+        )
+        return f"{cls}({args})"
     raise TypeError(f"Cannot serialize {type(value).__name__} for a plan call")
 
 

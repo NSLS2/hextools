@@ -10,6 +10,7 @@ from qtpy.QtWidgets import QApplication  # noqa: E402
 
 from hextools.gui.plan_widget import QtPlanWidget  # noqa: E402
 from hextools.gui.run_engine_clients import InProcessRunEngineClient  # noqa: E402
+from hextools.gui.type_fields import ChoiceField  # noqa: E402
 from hextools.plans.radiography import take_radiograph  # noqa: E402
 from hextools.plans.tomography.flyscans import (
     tomo_1d_step_scan,
@@ -34,7 +35,11 @@ def test_plan_form_offers_the_proc_filter_type_defaulting_to_average(plan):
     namespace = {"RE": RunEngine({}, call_returns_result=True), plan.__name__: plan}
     widget = QtPlanWidget(InProcessRunEngineClient(namespace), plan.__name__)
     try:
-        combos = {name: combo for name, combo, _ in widget._enum_fields}
+        combos = {
+            name: field.combo
+            for name, field in widget.fields.items()
+            if isinstance(field, ChoiceField)
+        }
         combo = combos["filter_type"]
         options = [combo.itemText(i) for i in range(combo.count())]
         assert "Sum" in options

@@ -229,7 +229,7 @@ def test_queue_editor_saves_an_edited_plan_in_place(app, client):
         (form,) = editor._editors.values()
         assert not form._submit_button.isVisibleTo(form)
         assert form._save_button.isVisibleTo(form)
-        (num,) = [w for n, _, w, _ in form._scalar_fields if n == "num"]
+        num = form.fields["num"].editor
         assert num.text() == "2"
 
         num.setText("7")

@@ -16,6 +16,7 @@ from hextools.devices.filters import (
 )
 from hextools.gui.plan_widget import QtPlanWidget  # noqa: E402
 from hextools.gui.run_engine_clients import InProcessRunEngineClient  # noqa: E402
+from hextools.gui.type_fields import ChoiceField, DeviceField  # noqa: E402
 from hextools.plans.photon_delivery import set_filters
 
 
@@ -28,7 +29,11 @@ def test_filters_form_has_one_dropdown_per_filter_and_no_device_pickers():
     }
     widget = QtPlanWidget(InProcessRunEngineClient(namespace), "set_filters")
     try:
-        combos = {name: combo for name, combo, _ in widget._enum_fields}
+        combos = {
+            name: field.combo
+            for name, field in widget.fields.items()
+            if isinstance(field, ChoiceField)
+        }
         expected = {
             "filter1_upstream_setting": Filter1UpstreamPosition,
             "filter1_downstream_setting": Filter1DownstreamPosition,
@@ -38,7 +43,7 @@ def test_filters_form_has_one_dropdown_per_filter_and_no_device_pickers():
         for name, combo in combos.items():
             options = [combo.itemText(i) for i in range(1, combo.count())]
             assert options == [p.value for p in expected[name]]
-        assert widget._device_fields == []
+        assert not any(isinstance(f, DeviceField) for f in widget.fields.values())
 
         combo = combos["filter2_setting"]
         combo.setCurrentIndex(combo.findText("1 mm Cu"))

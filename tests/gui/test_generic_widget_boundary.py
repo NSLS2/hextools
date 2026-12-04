@@ -13,6 +13,7 @@ _GENERIC = ("hextools.gui.", "hextools.log", "hextools.catalog")
     "module",
     [
         "plan_widget",
+        "type_fields",
         "shutter_status",
         "run_engine_clients",
         "execute_plan_button",
