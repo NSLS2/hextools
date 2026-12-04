@@ -19,12 +19,15 @@ from hextools.catalog.model import TypeExpr
 from hextools.gui._client_signals import QtRunEngineState
 from hextools.gui.movable_control import (
     QtMovableControl,
+    align_controls,
     call_when_done,
     set_enabled_keep_focus,
+    stop_paused_plan,
 )
 from hextools.gui.plan_errors import show_plan_error
 from hextools.gui.run_engine_clients import (
     DeviceName,
+    PlanPausedError,
     RunEngineClient,
     check_plan_name,
 )
@@ -38,6 +41,10 @@ class QtMovableGroup(QWidget):
     *Move* then runs one ``move_plan(path1, value1, path2, value2, ...)``,
     moving every staged movable together. Unchecking *Batch* or *Clear* discards
     the staged setpoints.
+
+    The rows' labels, setpoints, tweak buttons and **Stop** buttons line up, with
+    space kept where a row lacks one. A row's **Stop** also stops a batch move
+    it is part of.
 
     Parameters
     ----------
@@ -118,11 +125,7 @@ class QtMovableGroup(QWidget):
             vbox.addWidget(header)
         for control in self.controls:
             vbox.addWidget(control)
-        labels = [c.label_widget for c in self.controls if c.label_widget]
-        # Padding keeps the readback clear of the longest label.
-        width = max((lbl.sizeHint().width() for lbl in labels), default=0) + 12
-        for lbl in labels:
-            lbl.setFixedWidth(width)
+        align_controls(self.controls)
 
         self._batch = QCheckBox("Batch")
         self._batch.setToolTip("Stage setpoints, then move them together")
@@ -214,6 +217,14 @@ class QtMovableGroup(QWidget):
             if self._re_client.state != "idle":
                 raise RuntimeError("RunEngine is busy!")
             self._re_client.execute_plan(self._move_plan, *args)
+        except PlanPausedError as error:
+            # Ask every row, so none keeps a stale request.
+            requested = [c.consume_stop_request() for c in self.controls]
+            if any(requested):
+                stop_paused_plan(self, self._re_client, "Stopping the batch move")
+            else:
+                show_plan_error(self, "Batch move failed", error)
+            return  # Keep the staged targets so the move can be retried.
         except Exception as error:
             # Keep the staged targets so the move can be retried.
             show_plan_error(self, "Batch move failed", error)

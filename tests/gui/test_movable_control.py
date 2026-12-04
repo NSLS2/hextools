@@ -28,10 +28,13 @@ from qtpy.QtWidgets import (  # noqa: E402
 
 from hextools.catalog.generate import set_type, type_expr  # noqa: E402
 from hextools.devices.slits import Slits  # noqa: E402
-from hextools.gui import _ipython, movable_group  # noqa: E402
+from hextools.gui import _ipython, movable_control, movable_group  # noqa: E402
 from hextools.gui.movable_control import QtMovableControl  # noqa: E402
 from hextools.gui.movable_group import QtMovableGroup  # noqa: E402
-from hextools.gui.run_engine_clients import InProcessRunEngineClient  # noqa: E402
+from hextools.gui.run_engine_clients import (  # noqa: E402
+    InProcessRunEngineClient,
+    PlanPausedError,
+)
 from hextools.gui.slits_control import QtSlitsControl  # noqa: E402
 
 
@@ -655,5 +658,115 @@ def test_direct_batch_move_refused_after_a_plan_started_keeps_its_targets(
         assert group.staged == [("motor", 1.5)]
         assert not motor._busy
         assert _value(namespace["motor"].user_readback) == 0.0
+    finally:
+        group.close()
+
+
+def _x(widget: QWidget, ancestor: QWidget) -> int:
+    return widget.mapTo(ancestor, widget.rect().topLeft()).x()
+
+
+def test_direct_stop_stops_a_moving_stoppable(app, RE, namespace, commands):
+    with init_devices():
+        slow = SimMotor(name="slow", instant=False)
+    namespace["slow"] = slow
+    control = QtMovableControl("slow", _client(RE, namespace), direct=True)
+    try:
+        stop = control._stop_button
+        assert stop is not None and not stop.isEnabled()  # not moving
+        _enter(control, "100")
+        _wait_for(app, lambda: 0 < _value(slow.user_readback) < 100)
+        assert stop.isEnabled()
+        stop.click()
+        _wait_for(app, lambda: not control._pending)
+        assert not stop.isEnabled()
+        stopped = _value(slow.user_readback)
+        assert stopped < 100
+        time.sleep(0.2)
+        assert _value(slow.user_readback) == stopped
+        assert commands == []
+    finally:
+        control.close()
+
+
+def test_stop_device_needs_a_stoppable(RE, namespace):
+    with pytest.raises(KeyError, match="not stoppable"):
+        _client(RE, namespace).stop_device("count")
+
+
+def test_stop_without_direct_pauses_then_ends_the_move_plan(
+    app, RE, namespace, monkeypatch
+):
+    client = _client(RE, namespace)
+    calls: list[str] = []
+    control = QtMovableControl("motor", client)
+
+    def execute_plan(name, *args):
+        # The user presses Stop while the move runs; the pause interrupts it.
+        control._on_stop()
+        raise PlanPausedError()
+
+    monkeypatch.setattr(client, "execute_plan", execute_plan)
+    monkeypatch.setattr(client, "pause", lambda defer: calls.append(f"pause {defer}"))
+    monkeypatch.setattr(client, "stop", lambda: calls.append("stop"))
+    monkeypatch.setattr(
+        movable_control, "show_plan_error", lambda *a: calls.append("error")
+    )
+    try:
+        stop = control._stop_button
+        assert stop is not None and not stop.isEnabled()  # no move of its own
+        _enter(control, "2")
+        app.processEvents()
+        assert calls == ["pause False", "stop"]
+    finally:
+        control.close()
+
+
+def test_stop_ends_a_batch_move_it_is_part_of(app, RE, namespace, monkeypatch):
+    client = _client(RE, namespace)
+    calls: list[str] = []
+    group = QtMovableGroup(["motor"], client)
+    (motor,) = group.controls
+
+    def execute_plan(name, *args):
+        motor._on_stop()
+        raise PlanPausedError()
+
+    monkeypatch.setattr(client, "execute_plan", execute_plan)
+    monkeypatch.setattr(client, "pause", lambda defer: calls.append(f"pause {defer}"))
+    monkeypatch.setattr(client, "stop", lambda: calls.append("stop"))
+    monkeypatch.setattr(movable_group, "show_plan_error", lambda *a: calls.append("e"))
+    try:
+        group.set_batch(True)
+        _enter(motor, "1.5")
+        group._on_move_clicked()
+        app.processEvents()
+        assert calls == ["pause False", "stop"]
+        assert group.staged == [("motor", 1.5)]  # kept, to move again
+    finally:
+        group.close()
+
+
+def test_group_rows_line_up_with_and_without_tweaks_and_stop(app, RE, namespace):
+    group = QtMovableGroup(
+        {"Motor": "motor", "Count": "count", "Mode": "mode"},
+        _client(RE, namespace),
+        value_types={"mode": type_expr(_Mode)},
+    )
+    try:
+        motor, count, mode = group.controls
+        assert motor.has_stop and not count.has_stop and not mode.has_tweak
+        group.resize(700, group.sizeHint().height())
+        group.show()
+        app.processEvents()
+        setpoints = {_x(c._setpoint, group) for c in group.controls}
+        widths = {c._setpoint.width() for c in group.controls}
+        assert len(setpoints) == 1 and len(widths) == 1
+        assert motor._stop_button is not None
+        # The tweak columns end where Motor's Stop starts, in every row.
+        stop_x = _x(motor._stop_button, group)
+        assert _x(_tweak(count), group) == _x(_tweak(motor), group)
+        assert count.width() == motor.width() == mode.width()
+        assert stop_x > _x(_tweak(motor), group)
     finally:
         group.close()

@@ -30,7 +30,7 @@ from pathlib import Path
 from typing import Any, TypeVar, cast
 
 from bluesky import RunEngine
-from bluesky.protocols import Movable, Reading, Subscribable
+from bluesky.protocols import Movable, Reading, Stoppable, Subscribable
 from bluesky.utils import RunEngineInterrupted
 
 from hextools.catalog.generate import to_value
@@ -677,6 +677,25 @@ class RunEngineClient(ABC):
             its ``set_type`` in the device registry; nothing is set.
         """
 
+    @abstractmethod
+    def stop_device(self, name: str) -> Future[None]:
+        """Start stopping device ``name``, bypassing the RE.
+
+        Calls its ``stop(success=True)``, as the RunEngine does when it pauses,
+        so a move set with :meth:`set_value` ends where the device stopped,
+        without error. To stop a plan's moves, pause the RunEngine instead.
+
+        Returns
+        -------
+        Future[None]
+            Done once ``stop`` has returned; its exception is ``stop``'s error.
+
+        Raises
+        ------
+        KeyError
+            If ``name`` is not a ``Stoppable`` device.
+        """
+
     @property
     @abstractmethod
     def state(self) -> str:
@@ -1305,6 +1324,18 @@ class InProcessRunEngineClient(RunEngineClient):
 
         # ophyd-async devices must be driven on the bluesky event loop.
         return asyncio.run_coroutine_threadsafe(set_and_wait(), self._re.loop)
+
+    def stop_device(self, name: str) -> Future[None]:
+        obj = self._device(name)
+        if not isinstance(obj, Stoppable):
+            raise KeyError(f"{name!r} is not stoppable")
+
+        async def stop() -> None:
+            result = obj.stop(success=True)
+            if inspect.isawaitable(result):
+                await result
+
+        return asyncio.run_coroutine_threadsafe(stop(), self._re.loop)
 
     def serialize_plan(self, name: str, *args: Any, **kwargs: Any) -> str:
         """Return the IPython cell that :meth:`execute_plan` runs."""

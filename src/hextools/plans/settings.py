@@ -255,7 +255,8 @@ def set_mock_settings() -> None:
         signals = walk_rw_signals(device)
         unknown = sorted(set(values) - set(signals))
         if unknown:
-            logger.warning(
+            # Debug rather than warning, since we're in mock mode.
+            logger.debug(
                 "Skipped the settings of %s: unknown signal names %s",
                 device.name,
                 unknown,

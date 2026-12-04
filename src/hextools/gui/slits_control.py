@@ -15,6 +15,7 @@ from qtpy.QtWidgets import (
     QWidget,
 )
 
+from hextools.gui.movable_control import align_controls
 from hextools.gui.movable_group import QtMovableGroup
 from hextools.gui.run_engine_clients import RunEngineClient
 
@@ -110,12 +111,7 @@ class QtSlitsControl(QWidget):
             grid.addWidget(group, row, col, span, 1, Qt.AlignmentFlag.AlignTop)
             self.groups.append(group)
         grid.setRowStretch(grid.rowCount(), 1)
-        labels = [
-            c.label_widget for g in self.groups for c in g.controls if c.label_widget
-        ]
-        width = max((lbl.sizeHint().width() for lbl in labels), default=0)
-        for lbl in labels:
-            lbl.setFixedWidth(width)
+        align_controls([c for g in self.groups for c in g.controls], label_padding=0)
 
         group_box = QGroupBox(title if title is not None else path)
         group_box.setLayout(grid)

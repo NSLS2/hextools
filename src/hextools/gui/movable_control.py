@@ -22,6 +22,7 @@ from hextools.gui._client_signals import QtRunEngineState
 from hextools.gui.plan_errors import show_plan_error
 from hextools.gui.run_engine_clients import (
     DeviceName,
+    PlanPausedError,
     RunEngineClient,
     check_plan_name,
 )
@@ -77,7 +78,7 @@ def _enum_choices(expr: TypeExpr | None) -> list[tuple[str, Any]] | None:
 
 
 class QtMovableControl(QWidget):
-    """``label  readback  [setpoint]  [<] [tweak] [>]`` for a movable.
+    """``label  readback  [setpoint]  [<] [tweak] [>]  [Stop]`` for a movable.
 
     Entering a setpoint runs ``move_plan(path, value)`` through the RunEngine
     client, and the tweak buttons run ``tweak_plan(path, -tweak)`` /
@@ -90,6 +91,12 @@ class QtMovableControl(QWidget):
     latest readback plus or minus the step, so there is no plan, history entry
     or documents. Moves are still only offered while the RunEngine is idle, so
     they can't fight a plan's.
+
+    A ``Stoppable`` movable gets a **Stop** button, enabled only while the row's
+    own move (or its group's, see :meth:`set_busy`) is under way. With
+    ``direct``, it stops the movable with :meth:`RunEngineClient.stop_device`.
+    Otherwise it pauses the RunEngine, which stops the movables the plan moved,
+    then stops the paused plan.
 
     Parameters
     ----------
@@ -150,6 +157,10 @@ class QtMovableControl(QWidget):
         self._direct = direct
         self._last_readback: Any = None
         self._pending = False
+        self._moving = False
+        self._stop_requested = False
+        self._tweak_space = False  # placeholders added by align()
+        self._stop_space = False
         self._busy = False
         self._stage: StageHandler | None = None
         self._original: Any = None
@@ -192,20 +203,25 @@ class QtMovableControl(QWidget):
         # A direct tweak is relative to the readback, so needs one.
         can_tweak = self._readback is not None or not direct
         if self._is_numeric and self._tweak_plan is not None and can_tweak:
-            left = QPushButton("\u25c0")
-            right = QPushButton("\u25b6")
-            self._tweak = _SelectOnClickLineEdit(_format_number(tweak, self._type))
-            self._tweak.setFixedWidth(70)
-            self._tweak.setAlignment(Qt.AlignmentFlag.AlignRight)
-            self._tweak.setToolTip("Tweak step")
+            left, tweak_edit, right = _tweak_widgets(tweak, self._type)
+            self._tweak = tweak_edit
             for button, sign in ((left, -1), (right, 1)):
-                button.setFixedWidth(28)
-                button.setToolTip(f"Tweak by {'-' if sign < 0 else '+'}step")
                 button.clicked.connect(lambda *_, s=sign: self._on_tweak(s))
             for widget in (left, self._tweak, right):
                 row.addWidget(widget)
                 self._controls.append(widget)
                 self._tweak_widgets.append(widget)
+        self._stop_button: QPushButton | None = None
+        if "Stoppable" in node.protocols:
+            self._stop_button = _stop_button()
+            self._stop_button.setToolTip(
+                f"Stop {path}"
+                if direct
+                else f"Stop {path}'s move by pausing the RunEngine, then end the plan"
+            )
+            self._stop_button.clicked.connect(lambda *_: self._on_stop())
+            row.addWidget(self._stop_button)
+        self._row = row
         self.setLayout(row)
 
         self._state = QtRunEngineState(re_client, self)
@@ -225,6 +241,45 @@ class QtMovableControl(QWidget):
     def path(self) -> str:
         """Validated namespace path of the movable."""
         return self._path
+
+    @property
+    def has_tweak(self) -> bool:
+        """Whether the row has tweak buttons."""
+        return self._tweak is not None
+
+    @property
+    def has_stop(self) -> bool:
+        """Whether the row has a **Stop** button, as the movable is ``Stoppable``."""
+        return self._stop_button is not None
+
+    @property
+    def setpoint_width(self) -> int:
+        """The width the setpoint field needs."""
+        return max(self._setpoint.sizeHint().width(), self._setpoint.minimumWidth())
+
+    def align(self, setpoint_width: int, tweak: bool, stop: bool) -> None:
+        """Line up with other rows.
+
+        Fixes the setpoint's width, and keeps space for tweak buttons and a
+        **Stop** button where this row has none but others do.
+        """
+        self._setpoint.setFixedWidth(setpoint_width)
+        if tweak and not self.has_tweak and not self._tweak_space:
+            index = self._row.indexOf(self._setpoint) + 1
+            for widget in reversed(_tweak_widgets(1.0, self._type)):
+                self._row.insertWidget(index, _placeholder(widget))
+            self._tweak_space = True
+        if stop and not self.has_stop and not self._stop_space:
+            self._row.addWidget(_placeholder(_stop_button()))
+            self._stop_space = True
+
+    def consume_stop_request(self) -> bool:
+        """Return whether **Stop** paused the RunEngine since last asked, and forget it.
+
+        For whoever ran the paused plan, e.g. a group's batch move, to stop it.
+        """
+        requested, self._stop_requested = self._stop_requested, False
+        return requested
 
     def preset_button(self, value: Any, text: str | None = None) -> QPushButton:
         """Return a button that moves to ``value`` as the setpoint would.
@@ -424,16 +479,50 @@ class QtMovableControl(QWidget):
         QTimer.singleShot(0, lambda: self._execute(plan_name, value))
 
     def _execute(self, plan_name: str, value: Any):
+        self._stop_requested = False
         try:
             # Another plan may have started since the click.
             if self._re_client.state != "idle":
                 raise RuntimeError("RunEngine is busy!")
+            self._moving = True
+            self._update_enabled()
             self._re_client.execute_plan(plan_name, DeviceName(self._path), value)
+        except PlanPausedError as error:
+            if self.consume_stop_request():
+                stop_paused_plan(self, self._re_client, f"Stopping {self._path}")
+            else:
+                show_plan_error(self, f"Moving {self._path} failed", error)
         except Exception as error:
             show_plan_error(self, f"Moving {self._path} failed", error)
         finally:
+            self._moving = False
             self._pending = False
             self._update_enabled()
+
+    def _on_stop_done(self, errors: list[BaseException]):
+        if errors:
+            show_plan_error(self, f"Stopping {self._path} failed", errors[0])
+
+    def _on_stop(self):
+        if self._direct:
+            try:
+                future = self._re_client.stop_device(self._path)
+            except Exception as error:
+                show_plan_error(self, f"Stopping {self._path} failed", error)
+                return
+            call_when_done([future], self, self._on_stop_done)
+            return
+        if not (self._moving or self._busy):
+            return
+        self._stop_requested = True
+        try:
+            # An immediate pause stops every movable the plan moved.
+            self._re_client.pause(defer=False)
+        except Exception as error:
+            # e.g. the plan finished first, so there is nothing to stop.
+            self._stop_requested = False
+            if self._re_client.state != "idle":
+                show_plan_error(self, f"Stopping {self._path} failed", error)
 
     def _update_enabled(self):
         enabled = (
@@ -442,6 +531,14 @@ class QtMovableControl(QWidget):
         for widget in self._controls:
             batching = self._stage is not None and widget in self._tweak_widgets
             set_enabled_keep_focus(widget, enabled and not batching)
+        if self._stop_button is not None:
+            state = self._re_client.state
+            # Only while this row's move (or its group's) is under way.
+            if self._direct:
+                can_stop = self._pending or self._busy
+            else:
+                can_stop = (self._moving or self._busy) and state == "running"
+            set_enabled_keep_focus(self._stop_button, can_stop)
 
     def closeEvent(self, event):
         self._state.stop()
@@ -497,6 +594,60 @@ def call_when_done(
     finish; nothing is called if ``parent`` is deleted first.
     """
     _FuturesWatcher(futures, parent, callback)
+
+
+def stop_paused_plan(parent: QWidget, re_client: RunEngineClient, what: str) -> None:
+    """End a plan that a **Stop** paused, so the RunEngine is idle again."""
+    try:
+        re_client.stop()
+    except Exception as error:
+        show_plan_error(parent, f"{what} failed", error)
+
+
+def align_controls(controls: Sequence[QtMovableControl], label_padding: int = 12):
+    """Line up rows' labels, setpoints, tweak buttons and **Stop** buttons."""
+    labels = [c.label_widget for c in controls if c.label_widget]
+    # Padding keeps the readback clear of the longest label.
+    width = max((lbl.sizeHint().width() for lbl in labels), default=0) + label_padding
+    for lbl in labels:
+        lbl.setFixedWidth(width)
+    setpoint = max((c.setpoint_width for c in controls), default=0)
+    tweak = any(c.has_tweak for c in controls)
+    stop = any(c.has_stop for c in controls)
+    for control in controls:
+        control.align(setpoint, tweak, stop)
+
+
+def _tweak_widgets(
+    step: float, datatype: type | None
+) -> tuple[QPushButton, QLineEdit, QPushButton]:
+    """``[<] [step] [>]``, unconnected."""
+    left = QPushButton("\u25c0")
+    right = QPushButton("\u25b6")
+    edit = _SelectOnClickLineEdit(_format_number(step, datatype))
+    edit.setFixedWidth(70)
+    edit.setAlignment(Qt.AlignmentFlag.AlignRight)
+    edit.setToolTip("Tweak step")
+    for button, sign in ((left, -1), (right, 1)):
+        button.setFixedWidth(28)
+        button.setToolTip(f"Tweak by {'-' if sign < 0 else '+'}step")
+    return left, edit, right
+
+
+def _stop_button() -> QPushButton:
+    button = QPushButton("Stop")
+    button.setObjectName("stopButton")
+    return button
+
+
+def _placeholder(widget: QWidget) -> QWidget:
+    """Hide ``widget`` but keep its space, to line a row up with others."""
+    policy = widget.sizePolicy()
+    policy.setRetainSizeWhenHidden(True)
+    widget.setSizePolicy(policy)
+    widget.setEnabled(False)
+    widget.hide()
+    return widget
 
 
 def _format_number(value: float, datatype: type | None) -> str:

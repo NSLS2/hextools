@@ -20,6 +20,10 @@ FUCHSIA = "#B72467"
 # Secondary palette
 GOLDENROD = "#FFCD34"
 CRIMSON = "#DB3526"
+# Muted shades of crimson for Stop buttons, which needn't shout when enabled.
+STOP = "#9E3B33"
+STOP_HOVER = "#B5463D"
+STOP_PRESSED = "#7F2F29"
 VIOLET = "#51499E"
 CORNFLOWER = "#4881C3"
 JADE = "#25B574"
@@ -161,6 +165,9 @@ QPushButton:disabled {{
     background-color: {BORDER};
     color: {TEXT_MUTED};
 }}
+QPushButton#stopButton:enabled {{ background-color: {STOP}; }}
+QPushButton#stopButton:enabled:hover {{ background-color: {STOP_HOVER}; }}
+QPushButton#stopButton:enabled:pressed {{ background-color: {STOP_PRESSED}; }}
 QToolButton {{
     background-color: transparent;
     border: 1px solid transparent;
@@ -350,6 +357,9 @@ def build_stylesheet(theme: str = DEFAULT_THEME) -> str:
         TEAL_HOVER=TEAL_HOVER,
         CERULEAN=CERULEAN,
         LIME=LIME,
+        STOP=STOP,
+        STOP_HOVER=STOP_HOVER,
+        STOP_PRESSED=STOP_PRESSED,
         ON_ACCENT=ON_ACCENT,
         **THEMES[theme],
     )
