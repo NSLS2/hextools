@@ -10,19 +10,17 @@ ipython = ">=9.16.1,<10"
 rich = ">=15.0.0,<16"
 pyyaml = ">=6.0.3,<7"
 numpy = ">=2.4.6,<3"
-# ophyd-async = ">=0.21.1,<0.22"
+ophyd-async = ">=0.21.6,<0.22"
 scipy = ">=1.17.1,<2"
 scikit-image = ">=0.26.0,<0.27"
 h5netcdf = ">=1.8.1,<2"
 nexpy = ">=2.1.0,<3"
-# nslsii = ">=0.11.9,<0.12"
+nslsii = ">=0.13.1,<0.14"
+bluesky = ">=1.16,<1.17"
 bluesky-tiled-plugins = ">=2.0.13,<3"
 
 [pypi-dependencies]
 hextools = { path = ".", editable = true }
-nslsii = ">=0.13.1,<0.14"
-bluesky = ">=1.16,<1.17"
-ophyd-async = ">=0.21.6,<0.22"
 
 [feature.profile.dependencies]
 redis-json-dict = ">=0.2.2,<0.3"
