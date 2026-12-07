@@ -21,6 +21,7 @@ from hextools.gui.type_fields import (  # noqa: E402
     ChoiceField,
     DeviceField,
     ListField,
+    MergedChoiceField,
     RecordField,
     ScalarField,
     ScalarListField,
@@ -208,3 +209,23 @@ def test_tuple_and_mapping_fields(client):
 def test_serialize_records_by_their_imported_class_name():
     record = RecordValue("pkg.mod.Point", {"x": 1.0, "tags": {"a": None}})
     assert serialize(record) == "Point(x=1.0, tags={'a': None})"
+
+
+def test_a_union_of_dropdowns_is_one_dropdown_of_all_choices(client):
+    readable = {"kind": "device", "protocols": ["Readable"]}
+    expr = {
+        "kind": "union",
+        "options": [readable, {"kind": "literal", "values": ["auto"]}],
+    }
+    field = build_field(expr, client)
+    assert isinstance(field, MergedChoiceField)
+    texts = [field.combo.itemText(i) for i in range(field.combo.count())]
+    assert texts[0] == "\u2014" and {"det1", "det2", "auto"} <= set(texts)
+    assert field.is_blank()  # devices are never chosen for the user
+    field.set_value("auto")
+    assert field.value() == "auto"
+    field.set_value("det2")
+    assert field.value() == DeviceName("det2")
+    field.set_value(None)
+    with pytest.raises(ValueError, match="is required"):
+        field.value()

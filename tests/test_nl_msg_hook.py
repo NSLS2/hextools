@@ -442,7 +442,7 @@ def log_records():
 
 def test_hook_logs_at_info_to_hextools_logger_by_default():
     hook = MsgHookNarrator()
-    assert hook._logger is logging.getLogger("hextools")
+    assert hook._logger is logging.getLogger("hextools.utils.nl_msg_hook")
     assert hook._level == logging.INFO
 
 

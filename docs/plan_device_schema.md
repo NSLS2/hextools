@@ -85,7 +85,7 @@ Every type is an object with a `kind`:
 | `string`   | `min_length`, `max_length`, `pattern`                                                            | `str`                                |
 | `literal`  | `values`                                                                                         | `Literal["a", "b"]`                  |
 | `enum`     | `name`, `choices` (each a `value`, plus optional `label` and `description`)                      | an `Enum` subclass                   |
-| `device`   | `protocols` (all required), `classes` (any one of), `signals`                                    | a device class or protocol           |
+| `device`   | `protocols` (all required), `classes` (any one of), `signals`, `exclude_*`/`include_*`           | a device class or protocol           |
 | `plan`     | `names`                                                                                          | a plan passed as an argument         |
 | `sequence` | `items`, `min_items`, `max_items`, `unique`                                                      | `list[T]`, `Sequence[T]`             |
 | `tuple`    | `items` (one type per position)                                                                  | `tuple[A, B]`                        |
@@ -102,7 +102,31 @@ A device node satisfies `{"kind": "device", ...}` if all of these hold:
 1. every name in `protocols` is in the node's `protocols`;
 2. if `classes` is given, at least one of them is in the node's `classes`.
    The node lists its whole class hierarchy, so this is an `isinstance` check;
-3. the node is not a signal, unless `signals` is true.
+3. the node is not a signal, unless `signals` is true;
+4. the node is not *excluded*, unless it is *included*. It is excluded if one
+   of `exclude_classes` is in its `classes`, one of `exclude_protocols` in its
+   `protocols`, or its path (with its canonical top-level name) is in
+   `exclude_devices`; and included likewise by `include_classes`,
+   `include_protocols` and `include_devices`.
+
+`Annotated` metadata sets the last two: `Excluding(*items)` excludes, and
+`Including(*items)` includes, device classes, bluesky protocols, or device
+names (paths such as `"stage.x"`). They only annotate a device class or
+protocol, a union of them, or either `| None`; restrict a list's items with
+`list[Annotated[Motor, Excluding(...)]]`. Anywhere else, the plan is left out
+of the catalog with the error logged. For example,
+
+```python
+def align(
+    motor: Annotated[Movable, Excluding(Slits), Including(SimMotor)],
+    stage: Annotated[Movable, Excluding(Slits), Including("sample_x")],
+): ...
+```
+
+offers every movable but slits, though including any `SimMotor` slits for
+`motor` and the `sample_x` device for `stage`. Classes must be public device
+classes, as the registry lists no others; a bad argument raises `TypeError`
+when the plan is defined.
 
 The candidates are every top-level device and every descendant, addressed by
 [path](#device-paths). The same check validates user input, so the dropdown
@@ -134,6 +158,12 @@ of the plan's signature, e.g.
 `{"kind": "number", "units": "mm", "minimum": 0}`. A union of device classes
 with no protocols in common becomes one `device` type with all the classes
 listed, rather than a `union`.
+
+A *qualified name* is `module.QualName`. A class or function defined in a
+private module (a `_`-prefixed part) is named by the package above that part
+if it re-exports it, e.g. `ophyd_async.core.Device` rather than
+`ophyd_async.core._device.Device`, so names don't change when a library moves
+code between its private modules.
 
 `hextools.catalog` implements this. `plan_catalog(namespace)` and
 `device_registry(namespace)` build the two documents from the plans (generator
@@ -239,7 +269,7 @@ Pydantic models and `TypedDict`s can be described the same way.
 
 | Key             | Type                  | Meaning                                                                                             |
 | --------------- | --------------------- | --------------------------------------------------------------------------------------------------- |
-| `classes`       | list of qualified names | The class hierarchy, most derived first (the MRO without `object`).                               |
+| `classes`       | list of qualified names | The public device classes in the class hierarchy, most derived first: the MRO's subclasses of the ophyd or ophyd-async device base, without mixins, protocols, or private classes (named with a `_`-prefixed part, even after re-exports). |
 | `protocols`     | list                  | The bluesky protocols it satisfies, as checked with `isinstance` on the server.                     |
 | `signal`        | bool                  | True for a signal rather than a device.                                                             |
 | `name`          | string                | Its own `name`, the prefix of its data keys.                                                        |

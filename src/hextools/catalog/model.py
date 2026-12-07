@@ -345,12 +345,12 @@ class PlanCatalog(Mapping[str, PlanDescription]):
         KeyError
             If ``path`` is not in ``registry``.
         """
-        node = registry.node(path)
+        registry.node(path)
         return [
             (plan, p)
             for plan in self.plans.values()
             for p in plan.parameters
-            if any(node.satisfies(t) for t in device_types(p.type))
+            if any(registry.satisfies(path, t) for t in device_types(p.type))
         ]
 
     @classmethod
@@ -406,12 +406,16 @@ class DeviceNode:
     aliases: tuple[str, ...] = ()
     ui: dict[str, Any] | None = None
 
-    def satisfies(self, expr: TypeExpr) -> bool:
+    def satisfies(self, expr: TypeExpr, path: str | None = None) -> bool:
         """Return True if this node can be passed as a ``device`` type ``expr``.
 
         It must have every protocol listed, be an instance of one of the classes
         listed (if any), and be a device rather than a signal unless ``expr``
-        accepts signals. Any other kind of type is not satisfied.
+        accepts signals. It must also not be excluded (by ``exclude_classes``,
+        ``exclude_protocols``, or its registry ``path`` in ``exclude_devices``)
+        unless it is included (by ``include_classes``, ``include_protocols``, or
+        its ``path`` in ``include_devices``).
+        Any other kind of type is not satisfied.
         """
         if expr.get("kind") != "device":
             return False
@@ -420,7 +424,19 @@ class DeviceNode:
         if not set(expr.get("protocols", ())) <= self.protocols:
             return False
         classes = expr.get("classes")
-        return not classes or any(c in self.classes for c in classes)
+        if classes and not any(c in self.classes for c in classes):
+            return False
+        return not self._listed(expr, "exclude", path) or self._listed(
+            expr, "include", path
+        )
+
+    def _listed(self, expr: TypeExpr, prefix: str, path: str | None) -> bool:
+        """Whether ``expr``'s ``{prefix}_*`` lists name this node."""
+        return bool(
+            set(expr.get(f"{prefix}_classes", ())) & set(self.classes)
+            or set(expr.get(f"{prefix}_protocols", ())) & set(self.protocols)
+            or (path is not None and path in expr.get(f"{prefix}_devices", ()))
+        )
 
     def child_path(self, path: str, key: str) -> str:
         """Return the path of child ``key`` of this node, at ``path``."""
@@ -554,7 +570,22 @@ class DeviceRegistry(Mapping[str, DeviceNode]):
 
     def find(self, expr: TypeExpr) -> list[str]:
         """Return the paths of the nodes that satisfy ``device`` type ``expr``."""
-        return [path for path, node in self.walk() if node.satisfies(expr)]
+        return [path for path, node in self.walk() if node.satisfies(expr, path)]
+
+    def satisfies(self, path: str, expr: TypeExpr) -> bool:
+        """Return True if the node at ``path`` (maybe via an alias) fits ``expr``.
+
+        Raises
+        ------
+        KeyError
+            If ``path`` names no node.
+        """
+        node = self.node(path)
+        top = _TOP.match(path)
+        if top is None:  # node() already refused it
+            raise KeyError(path)
+        canonical = self.canonical(top.group()) + path[top.end() :]
+        return node.satisfies(expr, canonical)
 
     def choices(self, expr: TypeExpr) -> list[str]:
         """Return the paths a form could offer anywhere in type ``expr``."""

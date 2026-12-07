@@ -179,6 +179,7 @@ class QtTomographyView(QWidget):
                 "XF:27ID1-BI{Kinetix-Det:" + str(i) + "}",
                 show_profile_lines=True,
                 preserve_aspect_ratio=True,
+                image_signal=KINETIX_IMAGE_SIGNAL,
             )
         detectors.add_combined("Dual Cam", ["kinetix1", "kinetix3"])
         detectors.add_detector(
@@ -213,6 +214,9 @@ class QtTomographyView(QWidget):
 
         self.setLayout(vbox)
 
+
+#: A Kinetix's PVA plugin image, which a mock Kinetix's viewers show.
+KINETIX_IMAGE_SIGNAL = "pva.image"
 
 #: Strips and energy bins of a GeRM frame; ``mca`` holds it flattened.
 GERM_IMAGE_SHAPE = (192, 4096)

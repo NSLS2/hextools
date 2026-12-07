@@ -167,6 +167,30 @@
           "description": "True to also accept bare signals; by default only devices are offered.",
           "type": "boolean",
           "default": false
+        },
+        "exclude_classes": {
+          "description": "Devices that are instances of any of these don't fit, unless included.",
+          "type": "array", "items": {"$ref": "#/$defs/QualifiedName"}, "uniqueItems": true
+        },
+        "exclude_protocols": {
+          "description": "Devices satisfying any of these don't fit, unless included.",
+          "type": "array", "items": {"$ref": "#/$defs/Protocol"}, "uniqueItems": true
+        },
+        "exclude_devices": {
+          "description": "Registry paths of devices that don't fit, unless included.",
+          "type": "array", "items": {"type": "string"}, "uniqueItems": true
+        },
+        "include_classes": {
+          "description": "Excluded devices that are instances of any of these fit anyway.",
+          "type": "array", "items": {"$ref": "#/$defs/QualifiedName"}, "uniqueItems": true
+        },
+        "include_protocols": {
+          "description": "Excluded devices satisfying any of these fit anyway.",
+          "type": "array", "items": {"$ref": "#/$defs/Protocol"}, "uniqueItems": true
+        },
+        "include_devices": {
+          "description": "Registry paths of excluded devices that fit anyway.",
+          "type": "array", "items": {"type": "string"}, "uniqueItems": true
         }
       },
       "required": ["kind"],

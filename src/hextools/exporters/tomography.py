@@ -19,7 +19,7 @@ from hextools.exporters.utils import (
 )
 from hextools.utils import ensure_available
 
-logger = logging.getLogger("hextools.exporters.tomography")
+logger = logging.getLogger(__name__)
 
 
 def resolve_dark_flat_run(

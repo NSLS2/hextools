@@ -9,6 +9,7 @@ from bluesky import plan_stubs as bps
 from bluesky import plans as bp
 from bluesky import preprocessors as bpp
 from bluesky.utils import MsgGenerator
+from nslsii.ophyd_async.devices import Shutter
 from ophyd_async.core import TriggerInfo
 from ophyd_async.epics.adcore import (
     NDCircularBuffIO,
@@ -22,7 +23,6 @@ from ophyd_async.sim import SimMotor
 
 from hextools.devices.detectors.perkin_elmer import PerkinElmerDetector
 from hextools.devices.motors import DiffractionTable
-from hextools.devices.shutter import Shutter
 from hextools.plans.detectors import enable_preview_mode
 from hextools.plans.photon_delivery import (
     ensure_shutter_closed,
@@ -30,7 +30,7 @@ from hextools.plans.photon_delivery import (
 )
 from hextools.specs import XRD_CALIBRATION_V1, XRD_DARK_REFERENCE_V1, XRD_SCAN_V1
 
-logger = logging.getLogger("hextools")
+logger = logging.getLogger(__name__)
 
 
 def _use_cb_plugin_as_img_source(detector: PerkinElmerDetector) -> MsgGenerator[None]:
@@ -72,7 +72,8 @@ def _change_exposure_time(
         yield from bps.sleep(1)
     acquiring = yield from bps.rd(detector.driver.acquire)
     if not acquiring:
-        yield from bps.abs_set(detector.driver.acquire, True, wait=False)
+        # Acquire's put completes only when acquisition stops: don't time out.
+        yield from bps.abs_set(detector.driver.acquire, True, wait=False, timeout=None)
         yield from bps.sleep(frames_to_wait * exposure_time)
 
 

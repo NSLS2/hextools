@@ -31,14 +31,15 @@ from hextools.gui.movable_control import QtMovableControl
 from hextools.gui.movable_group import QtMovableGroup
 from hextools.gui.plan_widget import QtPlanWidget
 from hextools.gui.run_engine_clients import RunEngineClient
-from hextools.gui.scan_browser import QtScanBrowser, ScanCallback
+from hextools.gui.scan_browser import QtScanBrowser, ScanAction, ScanCallback
 from hextools.gui.shutter_status import QtShutterStatus, ShutterPlanBuilder
 
 #: Rotation angles with a "Move to" button, in degrees.
 ROTATION_ANGLES = (0.0, 90.0, 180.0, 270.0, 360.0)
 
-#: ``(spec, label, callback)`` of an action offered on runs with ``spec``.
-RunAction = tuple[Spec, str, ScanCallback]
+#: An action offered on runs with its spec: a :class:`ScanAction`, or
+#: ``(spec, label, callback)`` for one that shows everything logged.
+RunAction = ScanAction | tuple[Spec, str, ScanCallback]
 
 
 class QtTomoSetupView(QWidget):
@@ -60,6 +61,9 @@ class QtTomoSetupView(QWidget):
         Registry path of the rotation stage, e.g. ``"sample_stage.rotation"``.
     cameras : Mapping[str, str]
         Registry name of each camera to show live, to its PV prefix.
+    camera_image_signal : str, optional
+        For a mock client, each camera's image signal, relative to it; see
+        :meth:`QtTabbedDetectorsWidget.add_detector`.
     shutters : Sequence[str], optional
         Registry names of shutters to show and toggle with ``shutter_plan``.
     shutter_plan : ShutterPlanBuilder, optional
@@ -91,8 +95,8 @@ class QtTomoSetupView(QWidget):
         Specs of the runs the scan browser finds; it is shown only with some
         and a ``tiled_client``.
     run_actions : Sequence[RunAction], optional
-        ``(spec, label, callback)`` actions offered on runs with ``spec``;
-        callbacks get the run's uid.
+        Actions offered on runs with their spec, as :class:`ScanAction` or
+        ``(spec, label, callback)``; callbacks get the run's uid.
     move_plan, tweak_plan : str, optional
         Absolute and relative move plans, called as ``plan(device, value)``,
         used without ``direct``.
@@ -110,6 +114,7 @@ class QtTomoSetupView(QWidget):
         rotation_motor: str,
         cameras: Mapping[str, str],
         *,
+        camera_image_signal: str | None = None,
         shutters: Sequence[str] = (),
         shutter_plan: ShutterPlanBuilder | None = None,
         rotation_angles: Sequence[float] = ROTATION_ANGLES,
@@ -139,15 +144,21 @@ class QtTomoSetupView(QWidget):
         self.cameras = QtTabbedDetectorsWidget(re_client)
         for name, prefix in cameras.items():
             self.cameras.add_detector(
-                name, prefix, show_profile_lines=True, preserve_aspect_ratio=True
+                name,
+                prefix,
+                show_profile_lines=True,
+                preserve_aspect_ratio=True,
+                image_signal=camera_image_signal,
             )
         left = QSplitter(Qt.Orientation.Vertical)
         left.addWidget(self.cameras)
         self.scan_browser: QtScanBrowser | None = None
         if tiled_client is not None and run_specs:
             self.scan_browser = QtScanBrowser(tiled_client, list(run_specs), re_client)
-            for spec, label, callback in run_actions:
-                self.scan_browser.add_callback(spec, label, callback)
+            for action in run_actions:
+                if not isinstance(action, ScanAction):
+                    action = ScanAction(*action)
+                self.scan_browser.add_action(action)
             left.addWidget(self.scan_browser)
 
         # Right: the rotation stage, and a tab per step.

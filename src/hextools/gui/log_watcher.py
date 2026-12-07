@@ -40,17 +40,20 @@ class _SignalHandler(logging.Handler):
 
 
 class LogWatcher(QObject):
-    """Emit ``record`` for each record logged to ``logger_name``.
+    """Emit ``record`` for each record logged to ``logger_name`` or its children.
 
     The signal carries ``(created, levelno, levelname, message)``. Records may be
     logged from any thread; Qt delivers the signal on the watcher's thread.
+    ``logger_name`` None (or ``""``) watches the root logger: every record.
     """
 
     record = Signal(float, int, str, str)
 
-    def __init__(self, logger_name: str, level: int = logging.NOTSET, parent=None):
+    def __init__(
+        self, logger_name: str | None = None, level: int = logging.NOTSET, parent=None
+    ):
         super().__init__(parent)
-        logger = logging.getLogger(logger_name)
+        logger = logging.getLogger(logger_name or None)
         handler = _SignalHandler(self, level)
         logger.addHandler(handler)
         self.destroyed.connect(lambda *_: logger.removeHandler(handler))

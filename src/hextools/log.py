@@ -113,9 +113,7 @@ def _unwrap_failed_status(error: BaseException) -> BaseException:
     return error
 
 
-def log_plan_exceptions(
-    re: RunEngine, logger: logging.Logger | str = _LOGGER_NAME
-) -> None:
+def log_plan_exceptions(re: RunEngine, logger: logging.Logger | str = __name__) -> None:
     """Log exceptions raised during plans run by ``re`` as errors on ``logger``.
 
     Installs a RunEngine preprocessor; the exception is still raised to the caller.
@@ -141,9 +139,7 @@ def log_plan_exceptions(
     re.preprocessors.append(preprocessor)
 
 
-def log_state_changes(
-    re: RunEngine, logger: logging.Logger | str = _LOGGER_NAME
-) -> None:
+def log_state_changes(re: RunEngine, logger: logging.Logger | str = __name__) -> None:
     """Log every state transition of ``re`` on ``logger``.
 
     Transitions are logged as info, a pause as a warning, and a panic as an error.
@@ -153,7 +149,7 @@ def log_state_changes(
     ----------
     re : RunEngine
         The RunEngine instance to monitor.
-    logger : logging.Logger | str, default _LOGGER_NAME
+    logger : logging.Logger | str, default ``hextools.log``
         The logger to log to. Can be a logger instance or the name of a logger.
     """
     log = logging.getLogger(logger) if isinstance(logger, str) else logger

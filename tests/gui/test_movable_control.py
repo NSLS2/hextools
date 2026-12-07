@@ -9,6 +9,7 @@ pytest.importorskip("qtpy")
 
 from bluesky import RunEngine  # noqa: E402
 from bluesky.run_engine import call_in_bluesky_event_loop  # noqa: E402
+from nslsii.ophyd_async.devices import Slits  # noqa: E402
 from ophyd_async.core import (  # noqa: E402
     DeviceVector,
     StrictEnum,
@@ -27,7 +28,6 @@ from qtpy.QtWidgets import (  # noqa: E402
 )
 
 from hextools.catalog.generate import set_type, type_expr  # noqa: E402
-from hextools.devices.slits import Slits  # noqa: E402
 from hextools.gui import _ipython, movable_control, movable_group  # noqa: E402
 from hextools.gui.movable_control import QtMovableControl  # noqa: E402
 from hextools.gui.movable_group import QtMovableGroup  # noqa: E402

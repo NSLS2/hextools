@@ -5,6 +5,10 @@ from enum import IntEnum, StrEnum
 from typing import TYPE_CHECKING, TypeAlias
 
 from bluesky.protocols import Callback, Reading, Subscribable
+from nslsii.ophyd_async.devices import (
+    PPSShutter,
+    ShutterStatus,
+)
 from ophyd_async.core import (
     AsyncMovable,
     DeviceMock,
@@ -23,10 +27,6 @@ from ophyd_async.epics.motor import Motor as AsyncEpicsMotor
 from hextools.bl_constants import (
     build_enums_from_position_lists,
     fetch_beamline_constants,
-)
-from hextools.devices.shutter import (
-    PPSShutter,
-    ShutterStatus,
 )
 from hextools.utils import get_obj_from_ipython_ns
 

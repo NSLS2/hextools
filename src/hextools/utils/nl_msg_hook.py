@@ -665,7 +665,8 @@ class MsgHookNarrator:
     emit : callable, optional
         Called with each finalized narration line (a ``str``) instead of logging it.
     logger : logging.Logger or str, optional
-        Logger (or its name) the lines are logged to, by default ``"hextools"``.
+        Logger (or its name) the lines are logged to, by default this module's,
+        ``hextools.utils.nl_msg_hook``.
     level : int, optional
         Level the lines are logged at, by default ``logging.INFO``.
     show_timestamps : bool, optional
@@ -679,7 +680,7 @@ class MsgHookNarrator:
         self,
         *,
         emit: Callable[[str], Any] | None = None,
-        logger: logging.Logger | str = "hextools",
+        logger: logging.Logger | str = __name__,
         level: int = logging.INFO,
         show_timestamps: bool = False,
         window: float = 60.0,

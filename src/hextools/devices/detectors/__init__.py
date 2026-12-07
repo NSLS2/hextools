@@ -1,7 +1,11 @@
 """Ophyd async support for detectors at HEX."""
 
-from .germ import Gain, GeRMDetector
-from .kinetix import KinetixTriggerMode, kinetix_factory
+from .germ import Gain, GeRMDetector, GeRMDetectorMock
+from .kinetix import (
+    KinetixDetectorMock,
+    KinetixTriggerMode,
+    kinetix_factory,
+)
 from .perkin_elmer import (
     PerkinElmerDetector,
     PerkinElmerIO,
@@ -19,6 +23,7 @@ from .phantom import (
     PhantomSettingsSlot,
     PhantomTrigEdge,
 )
+from .plugins import NDPluginPvaIO
 
 # Readout headroom (s) added to exposure_time when frame_period is unset;
 # same margin the beamline's deployed PandA plan kept between step and exposure.
@@ -43,6 +48,9 @@ __all__ = [
     "PerkinElmerDetector",
     "Gain",
     "GeRMDetector",
+    "GeRMDetectorMock",
+    "KinetixDetectorMock",
+    "NDPluginPvaIO",
     "KinetixTriggerMode",
     "kinetix_factory",
 ]

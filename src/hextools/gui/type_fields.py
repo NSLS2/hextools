@@ -15,8 +15,10 @@
 * a ``tuple`` gets a field per item, a ``mapping`` growable key/value rows, and a
   ``record`` a sub-form with a field per record field, marked by a bar along
   its left;
-* a ``union`` offers a choice of its options, each with its own field, and an
-  ``optional`` type is its inner field, left empty for None.
+* a ``union`` offers a choice of its options, each with its own field, or if
+  every option is a dropdown (e.g. devices of several types), one dropdown of
+  all their choices; an ``optional`` type is its inner field, left empty for
+  None.
 
 Types no form can build (``any``) get no field.
 """
@@ -45,6 +47,7 @@ from qtpy.QtWidgets import (
     QWidget,
 )
 
+from hextools.catalog.generate import qualified_name
 from hextools.catalog.model import NO_DEFAULT, TypeExpr, type_mismatch
 from hextools.gui.run_engine_clients import DeviceName, RecordValue, RunEngineClient
 
@@ -459,6 +462,61 @@ class ChoiceField(ComboField):
         self.set_choices(choices)
 
 
+class MergedChoiceField(ComboField):
+    """One dropdown of every choice of a union's options, all of them dropdowns.
+
+    E.g. a union of device types offers the devices of each, and a union of
+    an enum and a literal the values of both. A choice is checked by the
+    option that offers it. Devices start blank, as a :class:`DeviceField` does.
+    """
+
+    def __init__(
+        self,
+        expr: TypeExpr,
+        options: Sequence[ComboField],
+        required: bool,
+        parent=None,
+    ):
+        super().__init__(expr, required, parent)
+        self.options = list(options)
+        for option in self.options:
+            option.setParent(self)  # Kept to offer and check choices; not shown.
+            option.hide()
+        self.blank = not required or any(isinstance(o, DeviceField) for o in options)
+        self.refresh()
+
+    def refresh(self) -> None:
+        choices: list[tuple[str, Any]] = []
+        for option in self.options:
+            option.refresh()
+            for text, value in option._choices:  # noqa: SLF001
+                if all(value != v for _, v in choices):
+                    choices.append((text, value))
+        self.set_choices(choices)
+
+    def value(self) -> Any:
+        value = self._current()
+        if value is UNSET:
+            return self._empty()
+        reasons = []
+        for option in self.options:
+            if value not in option.choices:
+                continue
+            option.set_value(value)
+            try:
+                return option.value()
+            except ValueError as error:
+                reasons.append(str(error))
+        raise ValueError(reasons[0] if reasons else f"can't be {value!r}")
+
+    def set_value(self, value: Any) -> None:
+        if isinstance(value, enum.Enum):
+            value = value.value
+        index = self._index_of(UNSET if value is None else value)
+        if index >= 0:
+            self.combo.setCurrentIndex(index)
+
+
 def device_options(re_client: RunEngineClient, expr: TypeExpr | None) -> list[str]:
     """Sorted paths of the devices of type ``expr``; None means any device."""
     registry = re_client.device_registry
@@ -475,12 +533,13 @@ def check_device(re_client: RunEngineClient, name: str, expr: TypeExpr | None) -
     ValueError
         If it isn't.
     """
+    registry = re_client.device_registry
     try:
-        node = re_client.device_registry.node(name)
+        node = registry.node(name)
     except KeyError:
         node = None
     valid = node is not None and (
-        not node.signal if expr is None else node.satisfies(expr)
+        not node.signal if expr is None else registry.satisfies(name, expr)
     )
     if not valid:
         raise ValueError(f"has no device {name!r} of the right type")
@@ -975,6 +1034,10 @@ class UnionField(TypeField):
             return None
         if len(options) == 1:
             return options[0][2]
+        fields = [field for _, _, field in options]
+        if all(isinstance(f, ComboField) for f in fields):
+            # e.g. devices of either of two types: one dropdown of them all.
+            return MergedChoiceField(expr, fields, required)  # type: ignore[arg-type]
         return cls(expr, options, required)
 
     @property
@@ -1126,7 +1189,9 @@ def form_value_of(value: Any, re_client: RunEngineClient) -> Any:
             for f in dataclasses.fields(value)
             if f.init
         }
-        return RecordValue(f"{cls.__module__}.{cls.__qualname__}", fields)
+        # Named as the catalog names record types, so they match.
+        name = qualified_name(cls) or f"{cls.__module__}.{cls.__qualname__}"
+        return RecordValue(name, fields)
     name = getattr(value, "name", None)
     if isinstance(name, str) and name:
         try:

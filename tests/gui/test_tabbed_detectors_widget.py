@@ -1,6 +1,7 @@
 import os
 import time
 
+import numpy as np
 import pytest
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -9,11 +10,17 @@ pytest.importorskip("ntnda_qt_viewer")
 
 from bluesky.run_engine import call_in_bluesky_event_loop  # noqa: E402
 from ntnda_qt_viewer import CameraPV  # noqa: E402
-from ophyd_async.core import Device, init_devices, set_mock_value  # noqa: E402
+from ophyd_async.core import (  # noqa: E402
+    Device,
+    init_devices,
+    set_mock_put_proceeds,
+    set_mock_value,
+)
 from ophyd_async.epics.adcore import ADImageMode  # noqa: E402
 from ophyd_async.epics.adkinetix import KinetixDriverIO  # noqa: E402
 from qtpy.QtWidgets import QApplication  # noqa: E402
 
+from hextools.devices.detectors.plugins import NDPluginPvaIO  # noqa: E402
 from hextools.gui.misc.tabbed_detectors_widget import (  # noqa: E402
     QtTabbedDetectorsWidget,
 )
@@ -23,6 +30,7 @@ from hextools.gui.run_engine_clients import InProcessRunEngineClient  # noqa: E4
 class Camera(Device):
     def __init__(self, prefix: str, name: str = ""):
         self.driver = KinetixDriverIO(prefix + "cam1:")
+        self.pva = NDPluginPvaIO(prefix + "Pva1:")
         super().__init__(name=name)
 
 
@@ -89,3 +97,60 @@ def test_real_cameras_keep_their_pv_controls(RE):
         assert isinstance(controls.source("exposure_time"), CameraPV)
     finally:
         widget.close()
+
+
+def test_a_mock_detector_shows_the_images_in_its_image_signal(RE, monkeypatch):
+    _app = QApplication.instance() or QApplication([])
+    with init_devices(mock=True):
+        cam = Camera("CAM:")
+    client = InProcessRunEngineClient({"RE": RE, "cam": cam}, mock=True)
+    widget = QtTabbedDetectorsWidget(client)
+    widget.add_detector("cam", "CAM:", image_signal="pva.image")
+    try:
+        viewer = widget._viewers["cam"]  # noqa: SLF001
+        shown: list[np.ndarray] = []
+        monkeypatch.setattr(viewer, "push_frame", shown.append)
+        frame = np.arange(12, dtype=np.uint16).reshape(3, 4)
+        set_mock_value(cam.pva.image, frame)
+        _wait_for(lambda: any(f.shape == (3, 4) for f in shown))
+        np.testing.assert_array_equal(shown[-1], frame)
+    finally:
+        widget.close()
+        QApplication.processEvents()
+
+
+def _put_proceeds(cam: Camera, proceeds: bool) -> None:
+    """Let acquire puts complete, or not, on the event loop that owns them."""
+
+    async def set_proceeds():
+        set_mock_put_proceeds(cam.driver.acquire, proceeds)
+
+    call_in_bluesky_event_loop(set_proceeds())
+
+
+def test_mock_acquire_does_not_wait_for_acquisition_to_end(RE, monkeypatch):
+    _app = QApplication.instance() or QApplication([])
+    widget, cam = _widget(RE, mock=True)
+    client = widget._re_client  # noqa: SLF001
+    # As an IOC's in continuous mode: the put completes only when stopped.
+    _put_proceeds(cam, False)
+    calls: list[tuple[str, object, bool]] = []
+    set_value = client.set_value
+
+    def recording(path, value, wait=True):
+        calls.append((path, value, wait))
+        return set_value(path, value, wait=wait)
+
+    monkeypatch.setattr(client, "set_value", recording)
+    try:
+        viewer = widget._viewers["cam"]  # noqa: SLF001
+        _callback(viewer.camera_controls, "acquiring")(True)
+        assert calls == [("cam.driver.acquire", True, False)]
+        # Started, though the put hasn't completed: no timeout to wait out.
+        _wait_for(lambda: call_in_bluesky_event_loop(cam.driver.acquire.get_value()))
+        future = client.set_value("cam.driver.acquire", True, wait=False)
+        assert future.result(timeout=2) is None
+    finally:
+        _put_proceeds(cam, True)
+        widget.close()
+        QApplication.processEvents()

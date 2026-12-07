@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import atexit
-import html
 import logging
 import threading
 import weakref
@@ -22,7 +21,7 @@ from matplotlib.backends.backend_qt import NavigationToolbar2QT
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
 from matplotlib.figure import Figure
 from qtpy.QtCore import Qt, QTimer, Slot
-from qtpy.QtGui import QColor, QFont, QFontDatabase, QPainter, QPen
+from qtpy.QtGui import QColor, QPainter, QPen
 from qtpy.QtWidgets import (
     QAbstractItemView,
     QFormLayout,
@@ -49,7 +48,7 @@ from hextools.gui._client_signals import (
     QtRunEngineState,
 )
 from hextools.gui._elided_label import ElidedLabel
-from hextools.gui.log_watcher import level_color
+from hextools.gui.log_view import QtLogView, monospace_font, record_html
 from hextools.gui.plan_errors import show_plan_error
 from hextools.gui.plan_summary import QtPlanSummary
 from hextools.gui.plan_widget import QtPlanWidget
@@ -65,10 +64,6 @@ _NO_PLAN = "\u2014"  # em dash
 _NOT_APPLICABLE = "N/A"
 
 logger = logging.getLogger(__name__)
-
-
-def _monospace_font() -> QFont:
-    return QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont)
 
 
 _STATE_COLORS = {
@@ -489,7 +484,7 @@ class QtPlanProgressView(QWidget):
         table.horizontalHeader().setSectionResizeMode(
             QHeaderView.ResizeMode.ResizeToContents
         )
-        table.setFont(_monospace_font())
+        table.setFont(monospace_font())
         self._tables.addTab(table, stream_name)
         return table
 
@@ -563,7 +558,7 @@ class QtPlanExecutionView(QWidget):
     ):
         super().__init__(parent)
         self._call = QLabel("No plan has run yet.")
-        self._call.setFont(_monospace_font())
+        self._call.setFont(monospace_font())
         self._call.setWordWrap(True)
         self._call.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         call_box = QGroupBox("Current Plan")
@@ -617,48 +612,28 @@ class QtPlanExecutionView(QWidget):
         scrollbar = self._messages.verticalScrollBar()
         at_bottom = scrollbar.value() == scrollbar.maximum()
         self._messages.appendHtml(
-            _record_html(created, levelno, levelname, message, "%H:%M:%S")
+            record_html(created, levelno, levelname, message, "%H:%M:%S")
         )
         # Only follow new lines if the user hasn't scrolled up to read history.
         if at_bottom:
             scrollbar.setValue(scrollbar.maximum())
 
 
-def _record_html(
-    created: float, levelno: int, levelname: str, message: str, datefmt: str
-) -> str:
-    """One log line as HTML, with only the level name colored."""
-    color = level_color(levelno).name()
-    return (
-        f"[{datetime.fromtimestamp(created):{datefmt}}] "
-        f'<span style="color:{color}">{html.escape(levelname)}</span>: '
-        f"{html.escape(message)}"
-    )
-
-
-class QtPlanLogView(QWidget):
+class QtPlanLogView(QtLogView):
     """Every record the client logs this session, color-coded by level.
 
-    Each plan's records follow a line with its call.
+    Each plan's records follow a line with its call. Unlike a :class:`QtLogView`
+    of a logger, the records come through the client, so they can be a remote
+    RunEngine's.
     """
 
-    _MAX_LINES = 20000
-
     def __init__(self, re_client: RunEngineClient, parent=None):
-        super().__init__(parent)
-        self._log = QPlainTextEdit()
-        self._log.setReadOnly(True)
-        self._log.setFont(_monospace_font())
-        self._log.setMaximumBlockCount(self._MAX_LINES)
-        vbox = QVBoxLayout()
-        vbox.addWidget(self._log)
-        self.setLayout(vbox)
-
+        super().__init__(parent=parent, watch=False)
         self._item_uid: str | None = None
         self._current_plan = QtCurrentPlan(re_client, self)
         self._current_plan.changed.connect(self._on_plan_changed)
         self._logs = QtLogRecords(re_client, self)
-        self._logs.record.connect(self._on_record)
+        self._logs.record.connect(self.add_record)
 
     @Slot(object)
     def _on_plan_changed(self, plan: PlanInfo | None):
@@ -666,15 +641,7 @@ class QtPlanLogView(QWidget):
             return
         self._item_uid = plan.item_uid
         stamp = datetime.fromtimestamp(plan.start_time or 0)
-        self._log.appendHtml(
-            html.escape(f"[{stamp:%Y-%m-%d %H:%M:%S}] === {plan.call} ===")
-        )
-
-    @Slot(float, int, str, str)
-    def _on_record(self, created: float, levelno: int, levelname: str, message: str):
-        self._log.appendHtml(
-            _record_html(created, levelno, levelname, message, "%Y-%m-%d %H:%M:%S")
-        )
+        self.add_heading(f"[{stamp:%Y-%m-%d %H:%M:%S}] === {plan.call} ===")
 
 
 def _scan_id_ranges(scan_ids: list[int]) -> str:

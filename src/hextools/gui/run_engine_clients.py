@@ -655,7 +655,7 @@ class RunEngineClient(ABC):
         """
 
     @abstractmethod
-    def set_value(self, name: str, value: Any) -> Future[None]:
+    def set_value(self, name: str, value: Any, wait: bool = True) -> Future[None]:
         """Start setting device or signal ``name`` to ``value``, bypassing the RE.
 
         For settings that need no plan or record, e.g. a mock camera's exposure
@@ -663,10 +663,15 @@ class RunEngineClient(ABC):
         plan is, and isn't in the plan history or the documents. The set's
         watcher updates still go to :meth:`subscribe_progress` subscribers.
 
+        With ``wait`` False, the set is only started: e.g. a camera's
+        ``Acquire``, whose put completes only once acquisition ends, never in
+        continuous mode. Its progress isn't followed.
+
         Returns
         -------
         Future[None]
-            Done once the set has finished; its exception is the set's error.
+            Done once the set has finished, or with ``wait`` False, started;
+            its exception is the set's error (or, without waiting, starting's).
 
         Raises
         ------
@@ -1295,13 +1300,30 @@ class InProcessRunEngineClient(RunEngineClient):
 
         return asyncio.run_coroutine_threadsafe(fetch(), self._re.loop)
 
-    def set_value(self, name: str, value: Any) -> Future[None]:
+    def set_value(self, name: str, value: Any, wait: bool = True) -> Future[None]:
         obj = self._device(name)
         if not isinstance(obj, Movable):
             raise KeyError(f"{name!r} is not settable")
         reason = type_mismatch(self._device_registry.node(name).set_type, value)
         if reason is not None:
             raise TypeError(f"Can't set {name}: {reason}")
+
+        async def start_set() -> None:
+            try:
+                takes_wait = "wait" in inspect.signature(obj.set).parameters
+            except (TypeError, ValueError):
+                takes_wait = False
+            if takes_wait:
+                # e.g. an ophyd-async signal: done once the put is sent, not
+                # when the record completes.
+                status = cast(Any, obj).set(value, wait=False)
+                if inspect.isawaitable(status):
+                    await status
+            else:
+                obj.set(value)
+
+        if not wait:
+            return asyncio.run_coroutine_threadsafe(start_set(), self._re.loop)
 
         async def set_and_wait() -> None:
             status = obj.set(value)

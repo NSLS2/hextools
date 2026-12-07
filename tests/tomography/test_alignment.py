@@ -9,6 +9,7 @@ from bluesky import Msg, RunEngine
 from bluesky import plan_stubs as bps
 from bluesky import preprocessors as bpp
 from bluesky.run_engine import RunEngineResult
+from nslsii.ophyd_async.devices import Shutter, ShutterStatus
 from ophyd_async.core import (
     StaticPathProvider,
     UUIDFilenameProvider,
@@ -21,10 +22,10 @@ from ophyd_async.epics.motor import Motor as AsyncEpicsMotor
 from pytest_mock import MockerFixture
 
 from hextools.devices.motors import RotationMotor
-from hextools.devices.shutter import Shutter, ShutterStatus
 from hextools.plans.tomography.alignment import (
     ensure_run_is_valid,
     fit_points_to_ellipse,
+    flatfield_from_projections,
     identify_sign_tilt_angle,
     tomo_alignment_scan,
 )
@@ -483,3 +484,28 @@ async def test_tomo_alignment_scan(
         if msg.command == "set" and msg.obj in (rotation_motor, rotation_motor.velocity)
     ]
     assert restores == [rotation_motor, rotation_motor.velocity]
+
+
+def _disc(shape: tuple[int, int], center: tuple[float, float], radius: int):
+    rows, cols = np.ogrid[: shape[0], : shape[1]]
+    return (rows - center[0]) ** 2 + (cols - center[1]) ** 2 < radius**2
+
+
+def test_flatfield_from_projections_removes_the_sphere():
+    rng = np.random.default_rng(0)
+    beam = 20000 + 5000 * np.linspace(0, 1, 200)[np.newaxis, :] * np.ones((150, 1))
+    angles = np.radians(np.linspace(0, 360, 37))
+    # A sphere circling the axis: across the image and back.
+    projections = np.stack(
+        [
+            beam * np.where(_disc(beam.shape, (75, 100 + 60 * np.cos(a)), 12), 0.1, 1)
+            + rng.normal(0, 100, beam.shape)
+            for a in angles
+        ]
+    )[:, np.newaxis]
+
+    flat = flatfield_from_projections(projections, rows_per_chunk=40)
+
+    # The sphere is gone everywhere, and the noise is well below one image's.
+    assert np.abs(flat - beam).max() < 300
+    assert np.std(flat - beam) < 40

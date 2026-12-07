@@ -18,6 +18,9 @@ _GENERIC = ("hextools.gui.", "hextools.log", "hextools.catalog")
         "run_engine_clients",
         "execute_plan_button",
         "tomo_setup_view",
+        "log_view",
+        "jobs",
+        "scan_browser",
     ],
 )
 def test_generic_widgets_do_not_import_hex_policy(module):

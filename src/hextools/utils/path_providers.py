@@ -2,7 +2,6 @@
 
 import logging
 from collections import Counter
-from pathlib import Path
 from typing import Any
 
 from nslsii.ophyd_async.providers import TimestampFilenameProvider

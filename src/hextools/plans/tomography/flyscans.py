@@ -15,6 +15,7 @@ from bluesky.utils import (
     PlanHalt,
     RunEngineControlException,
 )
+from nslsii.ophyd_async.devices import Shutter
 from ophyd_async.core import (
     DetectorTrigger,
     TriggerInfo,
@@ -32,7 +33,6 @@ from hextools.devices.flyers import (
     construct_fly_info_models,
 )
 from hextools.devices.motors import RotationMotor, SampleTower
-from hextools.devices.shutter import Shutter
 from hextools.plans.detectors import (
     enable_preview_mode,
     set_plugin_queue_sizes,
@@ -44,7 +44,7 @@ from hextools.plans.photon_delivery import (
 )
 from hextools.specs import TOMO_DARK_FLAT_V1, TOMO_FLYSCAN_V1
 
-logger = logging.getLogger("hextools")
+logger = logging.getLogger(__name__)
 
 #: Most frames any detector may drop before a flyscan is treated as failed.
 MAX_MISSING_FRAMES = 10

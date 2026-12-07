@@ -352,7 +352,7 @@ When the user presses **Run Now**, the widget:
 | `tuple[A, B]`                                       | A field per item; multi-line items (e.g. records) are boxed one per item.     |
 | `dict[str, ...]`                                    | Growable key/value rows.                                                      |
 | A dataclass (a *record*)                            | A sub-form with a field per dataclass field, marked by a bar on its left.     |
-| A union, e.g. `Movable \| list[Movable]`            | A drop-down choosing the option, beside that option's field.                  |
+| A union, e.g. `Movable \| list[Movable]`            | A drop-down choosing the option, beside that option's field; a union of drop-downs (e.g. of device types, or an enum and a `Literal`) is one drop-down of all their choices. |
 | A parameter given in `value_callbacks`              | *No field*: a callback provides it on submission (see below).                 |
 | A parameter bound by `functools.partial` in the profile | *No field*: the profile fills it in.                                      |
 | A device class with default `None`                  | *No field*: the plan handles `None` itself.                                   |

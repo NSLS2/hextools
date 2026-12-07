@@ -23,7 +23,8 @@ from hextools.catalog import (
     type_expr,
     write_catalog,
 )
-from hextools.devices.slits import Slits
+from hextools.catalog.generate import qualified_name
+from nslslii.ophyd_async.devices import Slits
 
 jsonschema = pytest.importorskip("jsonschema")
 
@@ -298,3 +299,23 @@ def test_hints_whose_values_all_fit_a_type(hint, target):
 def test_hints_whose_values_may_not_fit_a_type(hint, target, reason):
     mismatch = hint_mismatch(hint, type_expr(target))
     assert mismatch is not None and reason in mismatch
+
+
+def test_device_classes_are_device_subclasses_by_their_public_names(RE):
+    with init_devices(mock=True):
+        motor = SimMotor(name="motor")
+    (node,) = device_registry({"motor": motor})["devices"].values()
+    classes = node["classes"]
+    assert classes[0] == "ophyd_async.sim.SimMotor"  # not ophyd_async.sim._motor
+    assert "ophyd_async.core.Device" in classes
+    # Protocols, mixins and typing classes say nothing a device type matches.
+    assert not any(c.startswith(("bluesky.", "typing.")) for c in classes)
+    # Private classes, e.g. ophyd_async.core._standard_base._StandardBase, too.
+    assert not any("._" in c for c in classes)
+
+
+def test_a_private_class_no_package_re_exports_keeps_its_module():
+    from ophyd_async.core._standard_base import _StandardBase
+
+    name = qualified_name(_StandardBase)
+    assert name == "ophyd_async.core._standard_base._StandardBase"

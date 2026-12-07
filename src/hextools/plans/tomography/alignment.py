@@ -1,5 +1,6 @@
 """Tomography alignment tools for HEX beamline."""
 
+import logging
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import cast
@@ -13,12 +14,14 @@ from bluesky import plans as bp
 from bluesky import preprocessors as bpp
 from bluesky_tiled_plugins import CatalogOfBlueskyRuns
 from bluesky_tiled_plugins.clients.bluesky_run import BlueskyRunV3
+from matplotlib.axes import Axes
+from nslsii.ophyd_async.devices import Shutter
 from ophyd_async.epics.adkinetix import KinetixDetector
 from skimage import measure, segmentation
 from skimage.measure._regionprops import RegionProperties
+from tiled.client.container import Container
 
 from hextools.devices.motors import RotationMotor
-from hextools.devices.shutter import Shutter
 from hextools.plans.detectors import (
     PhantomDetector,
     enable_preview_mode,
@@ -32,6 +35,8 @@ from hextools.utils import ensure_available
 
 Image = np.ndarray[tuple[int, int], np.dtype[np.uint16] | np.dtype[np.uint8]]
 BinaryImage = np.ndarray[tuple[int, int], np.dtype[np.bool_]]
+logger = logging.getLogger(__name__)
+
 ImageDataset = np.ndarray[
     tuple[int, int, int, int], np.dtype[np.uint16] | np.dtype[np.uint8]
 ]
@@ -148,6 +153,7 @@ def crop_and_flatfield_correction(
     right_crop: int = 0,
     ratio: float = 1.0,
     figsize: tuple[int, int] = (14, 7),
+    show_plots: bool = True,
 ) -> tuple[FloatImageDataset, Points, Points]:
     """Crop and flat-field correct each projection, and find the sphere's center in it.
 
@@ -169,6 +175,8 @@ def crop_and_flatfield_correction(
         Ratio for thresholding during binarization.
     figsize : tuple[int, int]
         Size of the figure shown when no sphere can be found.
+    show_plots : bool
+        Whether to show that figure (not from a background thread).
 
     Returns
     -------
@@ -185,10 +193,11 @@ def crop_and_flatfield_correction(
     x_centers: list[float] = []
     y_centers: list[float] = []
     for i, proj_img in enumerate(projection_data):
-        bottom = proj_img.shape[2] - bottom_crop
-        right = proj_img.shape[3] - right_crop
+        # Each angle's images: (images per angle, height, width); use the first.
+        bottom = proj_img.shape[1] - bottom_crop
+        right = proj_img.shape[2] - right_crop
         cropped = np.asarray(
-            proj_img[0, 0, top_crop:bottom, left_crop:right], dtype=np.float64
+            proj_img[0, top_crop:bottom, left_crop:right], dtype=np.float64
         )
         if flatfield is not None:
             cropped = cropped / flatfield[top_crop:bottom, left_crop:right]
@@ -204,10 +213,17 @@ def crop_and_flatfield_correction(
         )
         mat_bin0 = clean_image(mat_bin0)
         if np.sum(mat_bin0) < 20.0:
-            # Show the image so the field of view or ratio can be adjusted.
-            plt.figure(figsize=figsize)
-            plt.imshow(mat, cmap="gray")
-            plt.show()
+            logger.warning(
+                "No sphere in projection %d (ratio %s, threshold %.4g)",
+                i,
+                ratio,
+                threshold,
+            )
+            if show_plots:
+                # Show the image so the field of view or ratio can be adjusted.
+                plt.figure(figsize=figsize)
+                plt.imshow(mat, cmap="gray")
+                plt.show()
             raise ValueError(
                 f"No sphere detected in projection {i} (ratio {ratio}, threshold "
                 f"{threshold}). Adjust the ratio or the field of view."
@@ -218,6 +234,13 @@ def crop_and_flatfield_correction(
         y_cen, x_cen = np.asarray(ndi.center_of_mass(mat_bin), dtype=np.float64)
         x_centers.append(float(x_cen))
         y_centers.append(mat.shape[0] - float(y_cen))
+        logger.debug(
+            "Projection %d: sphere at (%.1f, %.1f), %d pixels",
+            i,
+            x_centers[-1],
+            y_centers[-1],
+            int(np.sum(mat_bin)),
+        )
         cropped_and_normalized.append(mat)
     images: FloatImageDataset = np.stack(cropped_and_normalized).astype(np.float64)
     return (
@@ -379,6 +402,20 @@ def linear_fit(x: Points, y: Points) -> tuple[float, float, tuple[float, float]]
     return roll_angle, tilt_angle, (a, b)
 
 
+def flatfield_from_projections(
+    projections: ImageDataset, rows_per_chunk: int = 256
+) -> FloatImage:
+    """Return a flat field: the per-pixel median of a full rotation's projections."""
+    images = projections[:, 0]  # first image per angle: (angles, height, width)
+    logger.info("Using the median of %d projections as the flat field", len(images))
+    height = images.shape[1]
+    flat = np.empty(images.shape[1:], dtype=np.float64)
+    for top in range(0, height, rows_per_chunk):
+        rows = slice(top, min(top + rows_per_chunk, height))
+        flat[rows] = np.median(images[:, rows], axis=0)
+    return cast(FloatImage, flat)
+
+
 def _mean_image(images: ImageDataset) -> FloatImage:
     """Average a stack of images (any leading dims) into one, with no zero pixels."""
     stack = np.asarray(images, dtype=np.float64)
@@ -388,11 +425,33 @@ def _mean_image(images: ImageDataset) -> FloatImage:
     return mean
 
 
+def _find_run(scan: str | int, tiled_client: Container | None) -> BlueskyRunV3:
+    """Return the run with uid ``scan``, or scan id if a ``CatalogOfBlueskyRuns``.
+
+    Raises
+    ------
+    ValueError
+        If there is no such run, or a scan id is given for a plain container,
+        which can't look runs up by it.
+    """
+    catalog = ensure_available(Container, c=tiled_client)
+    if isinstance(scan, int) and not isinstance(catalog, CatalogOfBlueskyRuns):
+        raise ValueError(
+            f"Can't look up scan id {scan} in a {type(catalog).__name__}; give the "
+            "run's uid, or a catalog of Bluesky runs."
+        )
+    logger.debug("Looking up run %r in %s", scan, type(catalog).__name__)
+    found = catalog[scan]
+    if not isinstance(found, BlueskyRunV3):
+        raise ValueError(f"No run found for {scan!r}.")
+    return found
+
+
 def _load_flatfield(
     run: BlueskyRunV3,
     det_name: str,
     flat_run: BlueskyRunV3 | None,
-    tiled_client: CatalogOfBlueskyRuns | None,
+    tiled_client: Container | None,
 ) -> FloatImage:
     """Find the flat field for ``det_name``.
 
@@ -408,7 +467,7 @@ def _load_flatfield(
                 "No flat field available and 'flat_scan_uid' is not specified."
             )
 
-        catalog = ensure_available(CatalogOfBlueskyRuns, c=tiled_client)
+        catalog = ensure_available(Container, c=tiled_client)
         found = catalog[flat_scan_uid]
         if not isinstance(found, BlueskyRunV3):
             raise KeyError(f"No run found for flat_scan_uid {flat_scan_uid}.")
@@ -419,40 +478,44 @@ def _load_flatfield(
     return _mean_image(flat_run["flat"].read()[det_name])
 
 
-def plot_alignment(result: AlignmentResult, figsize: tuple[int, int] = (14, 7)) -> None:
-    """Show the projection overlay, and the sphere centers with the fitted path.
+def draw_alignment(result: AlignmentResult, overlay_ax: Axes, centers_ax: Axes) -> None:
+    """Draw an alignment result onto two matplotlib axes.
 
-    Parameters
-    ----------
-    result : AlignmentResult
-        The result of the alignment check containing overlay image, sphere centers,
-        and fit.
-    figsize : tuple[int, int], optional
-        The size of the figure to display, by default (14, 7)
+    ``overlay_ax`` gets the projections' overlay, with the sphere centers and
+    fitted path on it, and ``centers_ax`` the numbered centers and the path.
     """
     height, width = result.overlay.shape
-    plt.figure(f"{result.detector}: projection overlay", figsize=figsize)
-    plt.imshow(result.overlay, cmap="gray", extent=(0, width, 0, height))
-    plt.tight_layout(rect=(0, 0, 1, 1))
-
-    plt.figure(f"{result.detector}: sphere centers", figsize=figsize)
     x, y = result.x_centers, result.y_centers
+    path_x, path_y = _fitted_path(result)
+
+    overlay_ax.imshow(result.overlay, cmap="gray", extent=(0, width, 0, height))
+    overlay_ax.plot(x, y, "o", markersize=4, color="cyan")
+    overlay_ax.plot(path_x, path_y, color="red", linewidth=1)
+    overlay_ax.set_title(f"{result.detector}: projection overlay")
+
+    centers_ax.plot(x, y, "o", markersize=10, color="cyan")
     for i in range(len(x)):
-        plt.plot(x[i], y[i], "o", markersize=10, color="cyan")
-        plt.text(
+        centers_ax.text(
             x[i],
             y[i],
             str(i),
-            fontsize=10,
+            fontsize=8,
             fontweight="bold",
             ha="center",
             va="center",
             color="red",
         )
-    plt.title(
+    centers_ax.plot(path_x, path_y, color="red")
+    centers_ax.set_title(
         f"{result.detector} - Roll : {result.roll_angle:2.4f}; "
         f"Tilt : {result.tilt_angle:2.4f} (degree)"
     )
+    centers_ax.set_xlabel("x")
+    centers_ax.set_ylabel("y")
+
+
+def _fitted_path(result: AlignmentResult) -> tuple[np.ndarray, np.ndarray]:
+    """Return the fitted ellipse, or line across the centers, as x and y points."""
     if result.method == TomoAlignMethod.ELLIPSE:
         major_axis, minor_axis, xc, yc = result.fit
         angle = np.radians(result.roll_angle)
@@ -467,19 +530,34 @@ def plot_alignment(result: AlignmentResult, figsize: tuple[int, int] = (14, 7)) 
             + 0.5 * major_axis * np.cos(theta) * np.sin(angle)
             + 0.5 * minor_axis * np.sin(theta) * np.cos(angle)
         )
-        plt.plot(x_fit, y_fit, color="red")
-    else:
-        slope, intercept = result.fit
-        plt.plot(x, slope * x + intercept, color="red")
-    plt.xlabel("x")
-    plt.ylabel("y")
-    plt.tight_layout()
+        return x_fit, y_fit
+    slope, intercept = result.fit
+    x = np.sort(np.asarray(result.x_centers, dtype=np.float64))
+    return x, slope * x + intercept
+
+
+def plot_alignment(result: AlignmentResult, figsize: tuple[int, int] = (14, 7)) -> None:
+    """Show the projection overlay, and the sphere centers with the fitted path.
+
+    Parameters
+    ----------
+    result : AlignmentResult
+        The result of the alignment check containing overlay image, sphere centers,
+        and fit.
+    figsize : tuple[int, int], optional
+        The size of the figure to display, by default (14, 7)
+    """
+    overlay = plt.figure(f"{result.detector}: projection overlay", figsize=figsize)
+    centers = plt.figure(f"{result.detector}: sphere centers", figsize=figsize)
+    draw_alignment(result, overlay.add_subplot(), centers.add_subplot())
+    overlay.tight_layout()
+    centers.tight_layout()
 
 
 def fetch_alignment_data(
     alignment_scan: BlueskyRunV3 | str | int,
     flat_scan: BlueskyRunV3 | None = None,
-    tiled_client: CatalogOfBlueskyRuns | None = None,
+    tiled_client: Container | None = None,
 ) -> tuple[str, ImageDataset, FloatImage | None]:
     """Load the projections and flat field from a sphere alignment scan.
 
@@ -494,23 +572,22 @@ def fetch_alignment_data(
         A run whose ``flat`` stream holds the flat-field images. If not given, the
         alignment run's own ``flat`` stream is used, else the run named by its
         ``flat_scan_uid``.
-    tiled_client : CatalogOfBlueskyRuns, optional
-        Catalog to look runs up in, only needed for a uid/scan id or a
+    tiled_client : Container, optional
+        Tiled container to look runs up in by uid (scan ids need a
+        ``CatalogOfBlueskyRuns``), only needed for a uid/scan id or a
         ``flat_scan_uid`` lookup. Defaults to ``c`` in the IPython namespace.
 
     Returns
     -------
     tuple[str, ImageDataset, FloatImage]
-        The detector name, its projections, and the flat field.
+        The detector name, its projections, and the flat field: the one taken
+        if there is one, else the projections' median (see
+        :func:`flatfield_from_projections`).
     """
     if isinstance(alignment_scan, BlueskyRunV3):
         run = alignment_scan
     else:
-        catalog = ensure_available(CatalogOfBlueskyRuns, c=tiled_client)
-        found = catalog[alignment_scan]
-        if not isinstance(found, BlueskyRunV3):
-            raise ValueError(f"No run found for {alignment_scan!r}.")
-        run = found
+        run = _find_run(alignment_scan, tiled_client)
 
     det_names = run.start.get("detectors")
     if (
@@ -538,11 +615,22 @@ def fetch_alignment_data(
 
     ensure_run_is_valid(run, [det_name], motor_name)
 
-    projections: ImageDataset = np.asarray(run["primary"].read()[det_name])
+    logger.info(
+        "Loading %s's projections from alignment run %s",
+        det_name,
+        run.start.get("uid"),
+    )
+    primary = run["primary"].read()
+    projections: ImageDataset = np.asarray(primary[det_name])
+    logger.info("Loaded %d projections of %s", len(projections), det_name)
     try:
         flatfield = _load_flatfield(run, det_name, flat_scan, tiled_client)
-    except Exception:
-        flatfield = None
+    except Exception as error:
+        # No flat field taken: the projections' median is one.
+        logger.info("No flat field taken (%s)", error)
+        flatfield = flatfield_from_projections(projections)
+    else:
+        logger.info("Using the flat field taken for %s", det_name)
     return det_name, projections, flatfield
 
 
@@ -569,7 +657,8 @@ def check_alignment(
     projections : ImageDataset
         The projection images, at least 36 of them.
     flatfield : FloatImage, optional
-        The flat field to correct the projections with. If None, none is applied.
+        The flat field to correct the projections with. If None, the projections'
+        median is used (see :func:`flatfield_from_projections`).
     detector : str, optional
         Detector name, used to label the result and plots.
     left_crop, right_crop, top_crop, bottom_crop : int, optional
@@ -600,6 +689,14 @@ def check_alignment(
         )
 
     check_crop_values_valid(width, height, left_crop, right_crop, top_crop, bottom_crop)
+    logger.info(
+        "Checking the alignment from %d projections of %s (%s fit)",
+        depth,
+        detector,
+        TomoAlignMethod(method),
+    )
+    if flatfield is None:
+        flatfield = flatfield_from_projections(projections)
 
     images, x, y = crop_and_flatfield_correction(
         projections,
@@ -609,6 +706,7 @@ def check_alignment(
         left_crop=left_crop,
         right_crop=right_crop,
         ratio=ratio,
+        show_plots=show_plots,
     )
 
     used_method = TomoAlignMethod(method)
@@ -617,8 +715,9 @@ def check_alignment(
     if used_method == TomoAlignMethod.ELLIPSE:
         try:
             roll_angle, tilt_angle, fit = ellipse_fit(x, y)
-        except ValueError:
+        except ValueError as error:
             # Nearly collinear or non-elliptical centers: a line fit still works.
+            logger.info("Fitting a line instead of an ellipse: %s", error)
             used_method = TomoAlignMethod.LINEAR
     if used_method == TomoAlignMethod.LINEAR:
         roll_angle, tilt_angle, fit = linear_fit(x, y)
@@ -634,6 +733,13 @@ def check_alignment(
         overlay=np.mean(images, axis=0),
         fit=tuple(float(v) for v in fit),
     )
+    logger.info(
+        "%s's rotation axis: roll %.4f deg, tilt %.4f deg (%s fit)",
+        detector,
+        result.roll_angle,
+        result.tilt_angle,
+        used_method,
+    )
 
     if show_plots:
         plot_alignment(result)
@@ -644,7 +750,7 @@ def check_alignment(
 
 def check_alignment_from_run(
     run: BlueskyRunV3 | str | int,
-    tiled_client: CatalogOfBlueskyRuns | None = None,
+    tiled_client: Container | None = None,
     left_crop: int = 0,
     right_crop: int = 0,
     top_crop: int = 500,
@@ -661,8 +767,9 @@ def check_alignment_from_run(
     ----------
     run : BlueskyRunV3 | str | int
         The alignment run, or its uid/scan id.
-    tiled_client : CatalogOfBlueskyRuns, optional
-        Catalog to look runs up in. Defaults to ``c`` in the IPython namespace.
+    tiled_client : Container, optional
+        Tiled container to look runs up in by uid (scan ids need a
+        ``CatalogOfBlueskyRuns``). Defaults to ``c`` in the IPython namespace.
     left_crop, right_crop, top_crop, bottom_crop : int, optional
         Pixels to crop from each image border before finding the sphere.
     method : TomoAlignMethod, optional
@@ -727,6 +834,14 @@ def tomo_alignment_scan(
     stop_angle : float, optional
         Final angle for the rotation stage, by default 360.0.
     """
+    logger.info(
+        "Alignment scan of %s: %d projections from %s to %s deg, %s s each",
+        det.name,
+        num_projections,
+        init_angle,
+        stop_angle,
+        exposure_time,
+    )
     # Restored in the cleanup, so the stage returns at full speed before slowing.
     initial_position = yield from bps.rd(rot_motor.user_readback)
     initial_velocity = yield from bps.rd(rot_motor.velocity)
@@ -775,6 +890,12 @@ def tomo_alignment_scan(
         )
 
     def _cleanup():
+        logger.info(
+            "Alignment scan of %s done; returning %s to %s deg",
+            det.name,
+            rot_motor.name,
+            initial_position,
+        )
         if use_shutter:
             yield from ensure_shutter_closed(photon_shutter)
         if isinstance(det, KinetixDetector):

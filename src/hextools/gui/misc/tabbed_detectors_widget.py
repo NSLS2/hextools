@@ -66,7 +66,8 @@ class QtTabbedDetectorsWidget(QTabWidget):
 
     With a mock ``re_client``, the viewers' camera controls (exposure, modes,
     image count, acquire) set and read back the detector's signals through
-    the client, as there are no camera PVs; see :meth:`add_detector`.
+    the client, as there are no camera PVs, and a detector's ``image_signal``,
+    if given, supplies the images; see :meth:`add_detector`.
 
     Parameters
     ----------
@@ -91,6 +92,8 @@ class QtTabbedDetectorsWidget(QTabWidget):
         self._running: set[NTNDAViewerWidget] = set()
         self._camera_signals: dict[str, Mapping[str, str]] = {}
         self._camera_subscriptions: dict[NTNDAViewerWidget, list[Any]] = {}
+        self._image_signals: dict[str, str | None] = {}
+        self._image_subscriptions: dict[str, Any] = {}
         self._re_client = re_client
 
         self._pop_out_button = QToolButton()
@@ -116,6 +119,7 @@ class QtTabbedDetectorsWidget(QTabWidget):
         *,
         show_roi_controls: bool = False,
         camera_signals: Mapping[str, str] = AREA_DETECTOR_CAMERA_SIGNALS,
+        image_signal: str | None = None,
         **viewer_kwargs: Any,
     ) -> None:
         """Register a detector, shown in its own tab while it is available.
@@ -137,6 +141,11 @@ class QtTabbedDetectorsWidget(QTabWidget):
             readback-only ``num_images_counter``. Controls whose signal isn't
             in the device registry are disabled. Defaults to
             :data:`AREA_DETECTOR_CAMERA_SIGNALS`.
+        image_signal : str, optional
+            For a mock client, the signal, relative to the detector, holding
+            its latest image, e.g. ``"pva.image"``; the viewers show each one
+            through the client, instead of reading ``prefix``. Without one, or
+            if it isn't in the device registry, a mock detector shows nothing.
         **viewer_kwargs
             Any other keyword arguments accepted by :class:`NTNDAViewerWidget`.
         """
@@ -151,6 +160,7 @@ class QtTabbedDetectorsWidget(QTabWidget):
             **viewer_kwargs,
         }
         self._camera_signals[name] = dict(camera_signals)
+        self._image_signals[name] = image_signal
         self._refresh()
 
     def add_combined(self, label: str, names: list[str]) -> None:
@@ -331,12 +341,33 @@ class QtTabbedDetectorsWidget(QTabWidget):
         if self._re_client.mock:
             signals = self._mock_camera_signals(name)
             kwargs["camera_controls"] = self._mock_camera_controls(signals)
+            if self._subscribe_images(name):
+                # Callback mode: the frames come from show_frame, not the PV.
+                kwargs.setdefault("push_frame", lambda push: None)
         viewer = NTNDAViewerWidget(**kwargs)
         self._viewers_by_name.setdefault(name, []).append(viewer)
         self._viewer_names[viewer] = name
         if signals:
             self._subscribe_camera_readbacks(viewer, signals)
         return viewer
+
+    def _subscribe_images(self, name: str) -> bool:
+        """Show each image in ``name``'s image signal; whether there is one."""
+        if name in self._image_subscriptions:
+            return True
+        relative = self._image_signals.get(name)
+        if relative is None:
+            return False
+        path = f"{name}.{relative}"
+        try:
+            token = self._re_client.subscribe_reading(
+                path,
+                lambda reading: self.show_frame(name, np.asarray(reading["value"])),
+            )
+        except KeyError:
+            return False  # not in the device registry
+        self._image_subscriptions[name] = token
+        return True
 
     def _mock_camera_signals(self, name: str) -> dict[str, tuple[str, Any]]:
         """Each camera control's signal path and registry node, if registered."""
@@ -360,7 +391,11 @@ class QtTabbedDetectorsWidget(QTabWidget):
         for key, (path, node) in signals.items():
             if key not in _CAMERA_FIELDS or "Movable" not in node.protocols:
                 continue
-            fields[_CAMERA_FIELDS[key]] = functools.partial(self._set_camera, path)
+            # Acquire's put completes only when acquisition ends: don't wait.
+            wait = key != "acquiring"
+            fields[_CAMERA_FIELDS[key]] = functools.partial(
+                self._set_camera, path, wait=wait
+            )
             set_type = node.set_type or {}
             if key in _CAMERA_CHOICES and set_type.get("kind") == "enum":
                 choices = tuple(str(c["value"]) for c in set_type["choices"])
@@ -368,9 +403,9 @@ class QtTabbedDetectorsWidget(QTabWidget):
                     fields[_CAMERA_CHOICES[key]] = choices
         return CameraControls(**fields)
 
-    def _set_camera(self, path: str, value: Any) -> None:
+    def _set_camera(self, path: str, value: Any, wait: bool = True) -> None:
         try:
-            future = self._re_client.set_value(path, value)
+            future = self._re_client.set_value(path, value, wait=wait)
         except (KeyError, TypeError) as error:
             logger.warning("Can't set %s to %r: %s", path, value, error)
             return
@@ -412,6 +447,9 @@ class QtTabbedDetectorsWidget(QTabWidget):
         self._running.clear()
         for viewer in list(self._camera_subscriptions):
             self._unsubscribe_camera_readbacks(viewer)
+        for token in self._image_subscriptions.values():
+            self._re_client.unsubscribe_reading(token)
+        self._image_subscriptions.clear()
         super().closeEvent(event)
 
 

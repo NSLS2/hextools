@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, time, timedelta
 from typing import Any
 
@@ -33,11 +33,31 @@ from tiled.queries import Key, SpecQuery
 from tiled.structures.core import Spec
 
 from hextools.gui._threading import create_worker
+from hextools.gui.jobs import QtLoggedJob
 from hextools.gui.run_engine_clients import RunEngineClient
 from hextools.gui.run_viewer import QtRunViewer, fill_metadata_tree
 
 #: Called with the uid of the run it was invoked on.
 ScanCallback = Callable[[str], Any]
+
+
+@dataclass(eq=False)
+class ScanAction:
+    """Something to do with a finished run that has ``spec``, offered as a button.
+
+    ``callback`` is called with the run's uid in a background thread, while a
+    window titled ``title`` (default: ``label``) shows what is logged to
+    ``logger`` (default: everything). Then ``on_exit``, if given, is called on
+    the GUI thread with what ``callback`` returned, e.g. to show it.
+    """
+
+    spec: Spec
+    label: str
+    callback: ScanCallback
+    logger: str | None = None
+    title: str | None = None
+    on_exit: Callable[[Any], Any] | None = field(default=None, repr=False)
+
 
 _EXIT_STATUS_COLORS = {
     "success": QColor("#27ae60"),
@@ -106,10 +126,12 @@ def search_runs(
 class QtScanBrowser(QWidget):
     """Search a Tiled catalog for this proposal's runs by spec and date range.
 
-    Selecting a run shows its metadata, plus a button for each callback attached
-    (with :meth:`add_callback`) to one of the run's specs. The same callbacks are
-    offered in the run's right-click menu. Any run opens in a :class:`QtRunViewer`
-    from its button or menu, or by double-clicking it.
+    Selecting a run shows its metadata, plus a button for each action attached
+    (with :meth:`add_callback` or :meth:`add_action`) to one of the run's specs.
+    The same actions are offered in the run's right-click menu. An action runs
+    as a :class:`QtLoggedJob`, and its button is disabled until it ends. Any run
+    opens in a :class:`QtRunViewer` from its button or menu, or by
+    double-clicking it.
     """
 
     _COLUMNS = ["Time", "Scan ID", "Plan", "Status", "UID"]
@@ -125,7 +147,9 @@ class QtScanBrowser(QWidget):
         self._client = tiled_client
         self._specs = list(specs)
         self._re_client = re_client
-        self._callbacks: dict[str, list[tuple[str, ScanCallback]]] = {}
+        self._actions: dict[str, list[ScanAction]] = {}
+        self._jobs: dict[ScanAction, QtLoggedJob] = {}
+        self._action_buttons: list[tuple[ScanAction, QPushButton]] = []
         self._runs: list[RunSummary] = []
         self._worker = None
 
@@ -207,10 +231,60 @@ class QtScanBrowser(QWidget):
         layout.addLayout(controls)
         layout.addWidget(splitter, stretch=1)
 
-    def add_callback(self, spec: Spec, label: str, callback: ScanCallback) -> None:
-        """Offer ``callback`` (called with the run's uid) for runs with ``spec``."""
-        self._callbacks.setdefault(spec.name, []).append((label, callback))
+    def add_callback(
+        self,
+        spec: Spec,
+        label: str,
+        callback: ScanCallback,
+        *,
+        logger: str | None = None,
+        title: str | None = None,
+        on_exit: Callable[[Any], Any] | None = None,
+    ) -> ScanAction:
+        """Offer ``callback`` (called with the run's uid) for runs with ``spec``.
+
+        The arguments are those of :class:`ScanAction`; return the action added.
+        """
+        action = ScanAction(spec, label, callback, logger, title, on_exit)
+        self.add_action(action)
+        return action
+
+    def add_action(self, action: ScanAction) -> None:
+        """Offer ``action`` for runs with its spec."""
+        self._actions.setdefault(action.spec.name, []).append(action)
         self._on_selection_changed()
+
+    def is_running(self, action: ScanAction) -> bool:
+        """Whether ``action`` is running, on any run."""
+        return action in self._jobs
+
+    def run_action(self, action: ScanAction, uid: str) -> QtLoggedJob | None:
+        """Start ``action`` on run ``uid``; return its job, or None if it is running."""
+        if self.is_running(action):
+            return None
+        job = QtLoggedJob(
+            action.callback,
+            uid,
+            title=action.title or action.label,
+            logger=action.logger,
+            parent=self,
+            on_exit=action.on_exit,
+        )
+        self._jobs[action] = job
+        job.finished.connect(lambda _ok, a=action: self._on_action_finished(a))
+        self._update_action_buttons()
+        job.start()
+        return job
+
+    def _on_action_finished(self, action: ScanAction) -> None:
+        job = self._jobs.pop(action, None)
+        if job is not None:
+            job.deleteLater()
+        self._update_action_buttons()
+
+    def _update_action_buttons(self) -> None:
+        for action, button in self._action_buttons:
+            button.setEnabled(not self.is_running(action))
 
     def search(self) -> None:
         """Search the catalog in a background thread using the current filters."""
@@ -282,26 +356,33 @@ class QtScanBrowser(QWidget):
         rows = self._table.selectionModel().selectedRows()
         return self._runs[rows[0].row()] if rows else None
 
-    def _callbacks_for(self, run: RunSummary) -> list[tuple[str, ScanCallback]]:
-        return [cb for spec in run.specs for cb in self._callbacks.get(spec, [])]
+    def _actions_for(self, run: RunSummary) -> list[ScanAction]:
+        return [a for spec in run.specs for a in self._actions.get(spec, [])]
 
     def _on_selection_changed(self) -> None:
         while self._callback_bar.count():
             item = self._callback_bar.takeAt(0)
             if item is not None and item.widget() is not None:
                 item.widget().deleteLater()  # type: ignore
+        self._action_buttons = []
         self._metadata.clear()
 
         run = self._selected_run()
         if run is None:
             return
-        actions = [("Open in viewer", self.open_viewer), *self._callbacks_for(run)]
-        for label, callback in actions:
-            button = QPushButton(label)
+        viewer_button = QPushButton("Open in viewer")
+        viewer_button.clicked.connect(
+            lambda _=False, uid=run.uid: self._invoke(self.open_viewer, uid)
+        )
+        self._callback_bar.addWidget(viewer_button)
+        for action in self._actions_for(run):
+            button = QPushButton(action.label)
             button.clicked.connect(
-                lambda _=False, cb=callback, uid=run.uid: self._invoke(cb, uid)
+                lambda _=False, a=action, uid=run.uid: self.run_action(a, uid)
             )
+            self._action_buttons.append((action, button))
             self._callback_bar.addWidget(button)
+        self._update_action_buttons()
         self._callback_bar.addStretch()
         fill_metadata_tree(self._metadata.invisibleRootItem(), run.metadata)
         for i in range(self._metadata.topLevelItemCount()):
@@ -314,11 +395,14 @@ class QtScanBrowser(QWidget):
         self._table.selectRow(row)
         run = self._runs[row]
         menu = QMenu(self)
-        actions = [("Open in viewer", self.open_viewer), *self._callbacks_for(run)]
-        for label, callback in actions:
-            menu.addAction(
-                label, lambda cb=callback, uid=run.uid: self._invoke(cb, uid)
+        menu.addAction(
+            "Open in viewer", lambda uid=run.uid: self._invoke(self.open_viewer, uid)
+        )
+        for action in self._actions_for(run):
+            item = menu.addAction(
+                action.label, lambda a=action, uid=run.uid: self.run_action(a, uid)
             )
+            item.setEnabled(not self.is_running(action))  # type: ignore
         menu.exec(self._table.viewport().mapToGlobal(pos))  # type: ignore
 
     def _on_double_click(self, row: int, _column: int) -> None:

@@ -14,6 +14,7 @@ import pyqtgraph as pg  # noqa: E402
 from bluesky.plans import count  # noqa: E402
 from IPython.core.interactiveshell import InteractiveShell  # noqa: E402
 from IPython.terminal.interactiveshell import TerminalInteractiveShell  # noqa: E402
+from nslsii.ophyd_async.devices import Slits  # noqa: E402
 from ophyd_async.core import init_devices  # noqa: E402
 from ophyd_async.sim import PatternGenerator, SimPointDetector  # noqa: E402
 from qtpy.QtCore import QCoreApplication, QEvent  # noqa: E402
@@ -30,7 +31,6 @@ import hextools.plans.tomography.flyscans  # noqa: E402
 import hextools.plans.xrd  # noqa: E402
 import hextools.utils  # noqa: E402
 from hextools.catalog.generate import is_plan  # noqa: E402
-from hextools.devices.slits import Slits  # noqa: E402
 from hextools.gui.__main__ import QtDataAcquisitionWindow  # noqa: E402
 from hextools.gui.run_engine_clients import InProcessRunEngineClient  # noqa: E402
 from hextools.gui.slits_control import QtSlitsSelector  # noqa: E402

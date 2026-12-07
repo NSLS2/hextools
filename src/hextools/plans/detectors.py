@@ -79,9 +79,9 @@ def enable_preview_mode(
         )
     yield from bps.sleep(0.1)
 
-    # Since this is a busy record, wait=True will block till
-    # the acquisition completes
-    yield from bps.abs_set(cam.driver.acquire, True, wait=False)
+    # Acquire is a busy record: its put completes only when acquisition stops,
+    # never in continuous mode. Don't wait for it, nor time out doing so.
+    yield from bps.abs_set(cam.driver.acquire, True, wait=False, timeout=None)
 
 
 def set_proc_filter_type(

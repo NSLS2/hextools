@@ -10,7 +10,6 @@ from pathlib import (
 from bluesky import plan_stubs as bps  # noqa: F401 - operator namespace
 from bluesky import plans as bp  # noqa: F401 - operator namespace
 from bluesky import preprocessors as bpp
-from bluesky.callbacks.best_effort import BestEffortCallback
 from bluesky.plan_stubs import mv, mvr  # noqa: F401 - operator namespace
 from bluesky.run_engine import (
     RunEngine,
@@ -20,9 +19,22 @@ from bluesky.utils import ProgressBarManager  # noqa: F401 - operator namespace
 from bluesky_tiled_plugins import BufferingWrapper, TiledWriter
 from IPython.core.getipython import get_ipython
 from IPython.terminal.interactiveshell import TerminalInteractiveShell
+from nslsii.ophyd_async.devices import (
+    NSLS2OpsMode,
+    NSLS2StorageRing,
+    PPSShutter,
+    Shutter,
+    Slits,
+)
 from nslsii.ophyd_async.providers import NSLS2PathProvider
+from nslsii.suspenders import BeamCurrentSuspender
 from nslsii.utils import ProposalIDPrompt, print_proposal_info, print_version_info
-from ophyd_async.core import UUIDFilenameProvider, YMDPathProvider, init_devices, print_connection_status
+from ophyd_async.core import (
+    UUIDFilenameProvider,
+    YMDPathProvider,
+    init_devices,
+    print_connection_status,
+)
 from ophyd_async.epics.adcore import (
     ADWriterFactory,
     NDStatsIO,
@@ -45,7 +57,6 @@ from hextools.devices.detectors.kinetix import kinetix_factory
 from hextools.devices.detectors.perkin_elmer import PerkinElmerDetector
 from hextools.devices.detectors.phantom import PhantomDetector
 from hextools.devices.filters import Filter
-from hextools.devices.machine import *
 from hextools.devices.motors import (
     CollimatorTable,
     DiffractionTable,
@@ -56,16 +67,9 @@ from hextools.devices.motors import (
     SampleSmall,
     SampleTower,
 )
-from hextools.devices.shutter import (
-    InterlockAcknowledge,  # noqa: F401 - operator namespace
-    PPSShutter,
-    Shutter,
-    ShutterStatus,  # noqa: F401 - operator namespace
-)
 from hextools.devices.slits import (
     FrontEndSlit,
     SlitAperture,  # noqa: F401 - operator namespace
-    Slits,
 )
 from hextools.log import *
 from hextools.plans.edxd import *
@@ -83,7 +87,6 @@ from hextools.plans.settings import (
 )
 from hextools.plans.tomography import *
 from hextools.plans.xrd import *
-from hextools.suspenders import SuspendFloorUnlessOpsMode
 from hextools.utils import (
     StartDocAwareFilenameProvider,
     initialize_run_engine,
@@ -92,32 +95,6 @@ from hextools.utils import (
     reset_scan_id,  # noqa: F401 - operator namespace
     show_docs,  # noqa: F401 - operator namespace
 )
-
-# TODO: Enable mock customization via flags once
-# https://github.com/bluesky/ophyd-async/pull/1446 is merged
-# parser = argparse.ArgumentParser(description="HEX Tools Collection Profile")
-# parser.add_argument(
-#   "--mock", action="store_true"help="Mock all beamline devices"
-# )
-# parser.add_argument(
-#   "--mock-shutters", action="store_true"help="Mock all shutters"
-# )
-# parser.add_argument(
-#   "--mock-motors", action="store_true"help="Mock all motors"
-# )
-# parser.add_argument(
-#   "--mock-motors-no-rot",
-#   action="store_true",
-#   help="Mock all motors except rotation stage"
-# )
-
-# _args = parser.parse_args()
-# _mock_config = {
-#     Device: _args.mock,
-#     AsyncEpicsMotor: _args.mock_motors or _args.mock_motors_no_rot,
-#     Shutter: _args.mock_shutters,
-#     RotationMotor: _args.mock_motors_no_rot,
-# }
 
 # Where mock detectors write their files, instead of the proposal directories.
 MOCK_DETECTOR_DATA_DIR = "/tmp/hextools_dets"
@@ -219,7 +196,11 @@ RE.subscribe(filename_provider.doc_callback)
 
 # Define our global default path provider for the beamline
 if is_running_in_ci():
-    path_provider = YMDPathProvider(UUIDFilenameProvider(), MOCK_DETECTOR_DATA_DIR)
+    path_provider = YMDPathProvider(
+        UUIDFilenameProvider(),
+        MOCK_DETECTOR_DATA_DIR,
+        create_dir_depth=-4
+    )
 else:
     path_provider = NSLS2PathProvider(
         RE.md,
@@ -383,6 +364,8 @@ with init_devices(
     sim_y = SimMotor(name="sim_y", instant=False)
     sim_z = SimMotor(name="sim_z", instant=False)
 
+# Add a newline after device inits
+print()
 
 # Fill in the devices that are always there, so plans only take what the operator
 # chooses. Plans whose devices are all filled in take them first, positionally;
@@ -435,14 +418,29 @@ set_fe_aperture = partial(set_fe_aperture, fe_slit1)
 # 390 mA. Always installed; it ignores low beam while the ring is in maintenance
 # or shutdown, checking the mode each time rather than once at startup.
 RE.install_suspender(
-    SuspendFloorUnlessOpsMode(
-        storage_ring.beam_current,
+    BeamCurrentSuspender(
+        storage_ring,
         100,
-        resume_thresh=390,
-        ops_mode=storage_ring.operating_mode,
         skip_modes=(NSLS2OpsMode.MAINTENANCE, NSLS2OpsMode.SHUTDOWN),
+        resume_thresh=390,
     )
 )
+
+# Suspenders for the shutters. Don't set these up, since the plans handle failures
+# for now.
+# RE.install_suspender(
+#     SuspendBoolLow(
+#         fe_shutter,
+#         tripped_message="FE shutter has closed",
+#     )
+# )
+
+# RE.install_suspender(
+#     SuspendBoolLow(
+#         photon_shutter,
+#         tripped_message="Photon shutter has closed",
+#     )
+# )
 
 # Configure baseline supplemental data to include in the metadata of every run.
 sd = bpp.SupplementalData(
@@ -465,10 +463,46 @@ if is_running_in_ci():
     # Plans with nested parameter types, for checking the GUI's generated forms.
     from hextools.plans.examples import *  # noqa: F403
 
-    # The mock GeRM only counts diffraction while both shutters are open.
-    germ._mock.set_shutters(fe_shutter, photon_shutter)  # noqa: SLF001
     # Start the mock devices from the beamline's most recent settings.
     try:
         set_mock_settings()
     except Exception:
         logger.exception("Could not apply the most recent settings snapshot")
+
+    # The Kinetix mocks image an alignment ball on the sample tower, through the
+    # shutters and the A and F slits.
+    from bluesky.run_engine import call_in_bluesky_event_loop
+
+    from hextools.devices.detectors.kinetix import KinetixDetectorMock
+    from hextools.devices.mocks import _get_mock, configure_mock_shutter_behavior
+
+    _kinetixes = [kinetix1, kinetix2, kinetix3, kinetix4]
+    configure_mock_shutter_behavior(
+        _kinetixes, fe_shutter, photon_shutter, slits=[a_slits, f_slits]
+    )
+    # Pixel sizes at the sample (um), and the optics' camera rotations.
+    _kinetix_optics = {
+        kinetix1: (1.0, double_obj_camera.rotation),
+        kinetix2: (6.5, 0.0),
+        kinetix3: (10.0, wide_fov_camera.rotation),
+        kinetix4: (6.5, 0.0),
+    }
+    for _kinetix, (_pixel_size, _camera_rotation) in _kinetix_optics.items():
+        _get_mock(_kinetix, KinetixDetectorMock).attach_motors(
+            x=sample_tower.x2,
+            y=sample_tower.y,
+            z=sample_tower.z2,
+            axis_x=sample_tower.x1,
+            pitch=sample_tower.pitch,
+            roll=sample_tower.roll,
+            camera_rotation=_camera_rotation,
+            rotation=sample_tower.ry2,
+            pixel_size=_pixel_size,
+        )
+        # The snapshot's working positions nearly center and align the ball:
+        # off by a little, for the alignment to find.
+        call_in_bluesky_event_loop(
+            _get_mock(_kinetix, KinetixDetectorMock).zero_at_current_positions(
+                {"axis_x": 0.12, "y": -0.05, "pitch": 0.5, "roll": -0.3}
+            )
+        )

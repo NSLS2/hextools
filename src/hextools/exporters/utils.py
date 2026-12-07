@@ -14,7 +14,7 @@ from bluesky_tiled_plugins.clients.bluesky_run import BlueskyRunV3
 from tiled.structures.data_source import DataSource
 from tiled.utils import path_from_uri
 
-logger = logging.getLogger("hextools.exporters.utils")
+logger = logging.getLogger(__name__)
 
 
 __all__ = ["_json_default"]

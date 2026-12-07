@@ -3,6 +3,7 @@
 import bluesky.preprocessors as bpp
 from bluesky import plan_stubs as bps
 from bluesky import plans as bp
+from nslsii.ophyd_async.devices import Shutter
 from ophyd_async.core import DetectorTrigger, TriggerInfo
 from ophyd_async.epics.adcore import ContAcqDetector, NDProcessFilterType
 from ophyd_async.epics.adkinetix import KinetixDetector
@@ -10,7 +11,6 @@ from ophyd_async.fastcs.panda import HDFPanda
 
 from hextools.devices.detectors import FRAME_PERIOD_MARGIN
 from hextools.devices.detectors.perkin_elmer import PerkinElmerDetector
-from hextools.devices.shutter import Shutter
 from hextools.plans.detectors import (
     PhantomDetector,
     enable_preview_mode,

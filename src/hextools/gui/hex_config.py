@@ -7,13 +7,14 @@ from hextools.catalog.model import DeviceRegistry, PlanCatalog, TypeExpr
 from hextools.gui.run_engine_clients import RunEngineClient
 from hextools.gui.signal_status_group import QtDeviceStatus, QtStatusGroup
 
-# Qualified names of the device classes, as in the device registry.
-_STORAGE_RING = "hextools.devices.machine.NSLS2StorageRing"
+# Qualified names of the device classes, as in the device registry: by defining
+# module, as only private modules are named by the package re-exporting them.
+_STORAGE_RING = "nslsii.ophyd_async.devices.machine.NSLS2StorageRing"
 _DCLM = "hextools.devices.dclm.DCLM"
 _FILTER = "hextools.devices.filters.Filter"
-_SHUTTER = "hextools.devices.shutter.Shutter"
+_SHUTTER = "nslsii.ophyd_async.devices.shutter.Shutter"
 _FRONT_END_SLIT = "hextools.devices.slits.FrontEndSlit"
-_SLITS = "hextools.devices.slits.Slits"
+_SLITS = "nslsii.ophyd_async.devices.slits.Slits"
 
 # Upstream to downstream, with their section titles.
 _TOWER_TITLES: dict[str, str] = {
@@ -174,30 +175,39 @@ def tomo_setup_view(
 
     0/180 degree images and the sphere alignment scan are both taken with
     ``tomo_alignment_scan``; the scan browser offers to find the rotation
-    axis roll and tilt from an alignment run. Shutters are only shown with
+    axis roll and tilt from an alignment run, in the background, and plots
+    the result in its own window. Shutters are only shown with
     ``show_shutters``, as the main window already has them.
     """
-    from qtpy.QtWidgets import QMessageBox
+    from functools import partial
 
+    from hextools.gui.alignment_plot import QtAlignmentPlot
+    from hextools.gui.scan_browser import ScanAction
     from hextools.gui.tomo_setup_view import QtTomoSetupView
+    from hextools.plans.tomography import alignment
     from hextools.specs import TOMO_ALIGNMENT_SCAN_V1
 
-    def check_alignment(uid: str) -> None:
-        from hextools.plans.tomography.alignment import check_alignment_from_run
-
-        result = check_alignment_from_run(uid, tiled_client, show_plots=False)
-        QMessageBox.information(
-            view,
-            "Rotation Axis Alignment",
-            f"{result.detector}: roll {result.roll_angle:.4f} deg, "
-            f"tilt {result.tilt_angle:.4f} deg ({result.method} fit)",
-        )
+    check_alignment = ScanAction(
+        TOMO_ALIGNMENT_SCAN_V1,
+        "Check Alignment",
+        partial(
+            alignment.check_alignment_from_run,
+            tiled_client=tiled_client,
+            show_plots=False,
+        ),
+        logger=alignment.__name__,
+        title="Checking Alignment",
+        # ``view`` is looked up when a check ends, so the plot is parented to it.
+        on_exit=lambda result: QtAlignmentPlot(result, view).show(),
+    )
 
     shutters, shutter_plan = shutter_controls(re_client.device_registry)
     view = QtTomoSetupView(
         re_client,
         "sample_tower.ry2",
         _TOMO_SETUP_CAMERAS,
+        # A Kinetix's PVA plugin image, which a mock Kinetix's viewers show.
+        camera_image_signal="pva.image",
         shutters=shutters if show_shutters else (),
         shutter_plan=shutter_plan,
         axis_centering_motors={"Sample X1": "sample_tower.x1"},
@@ -225,6 +235,6 @@ def tomo_setup_view(
         },
         tiled_client=tiled_client,
         run_specs=[TOMO_ALIGNMENT_SCAN_V1],
-        run_actions=[(TOMO_ALIGNMENT_SCAN_V1, "Check Alignment", check_alignment)],
+        run_actions=[check_alignment],
     )
     return view

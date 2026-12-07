@@ -6,7 +6,7 @@ from ophyd_async.epics.adkinetix import (
     KinetixReadoutMode,
 )
 
-logger = logging.getLogger("hextools")
+logger = logging.getLogger(__name__)
 
 _KINETIX_MAX_SENSOR_SIZE = 3200
 _KINETIX_VALID_BINNING = {1, 2, 4}

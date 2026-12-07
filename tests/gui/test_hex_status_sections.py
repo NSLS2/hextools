@@ -7,6 +7,11 @@ pytest.importorskip("qtpy")
 
 import bluesky.plan_stubs as bps  # noqa: E402
 from bluesky import RunEngine  # noqa: E402
+from nslsii.ophyd_async.devices import (  # noqa: E402
+    NSLS2StorageRing,
+    Shutter,
+    Slits,
+)
 from ophyd_async.core import init_devices  # noqa: E402
 from qtpy.QtWidgets import QApplication, QComboBox, QGroupBox  # noqa: E402
 
@@ -18,17 +23,12 @@ from hextools.devices.filters import (
     Filter1UpstreamPosition,
     Filter2Position,
 )
-from hextools.devices.machine import NSLS2StorageRing  # noqa: E402
 from hextools.devices.motors import (  # noqa: E402
     FOV_2_4_mm_Camera,
     FOV_20_40_mm_Camera,
     SampleTower,
 )
-from hextools.devices.shutter import Shutter  # noqa: E402
-from hextools.devices.slits import (  # noqa: E402
-    FrontEndSlit,
-    Slits,
-)
+from hextools.devices.slits import FrontEndSlit  # noqa: E402
 from hextools.gui import _ipython  # noqa: E402
 from hextools.gui.hex_config import (  # noqa: E402
     filter_rows,

@@ -17,7 +17,7 @@ from hextools.exporters.utils import (
 )
 from hextools.utils import ensure_available
 
-logger = logging.getLogger("hextools.exporters.xrd")
+logger = logging.getLogger(__name__)
 
 
 def export_xrd_dark_reference(

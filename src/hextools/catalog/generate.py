@@ -15,9 +15,11 @@ import dataclasses
 import enum
 import functools
 import inspect
+import logging
 import math
 import pydoc
 import re
+import sys
 import types
 import typing
 from collections.abc import Callable, Mapping
@@ -45,11 +47,13 @@ from ophyd_async.core import (
 )
 
 from hextools.catalog.model import SCHEMA_VERSION, type_mismatch
+from hextools.catalog.namespace import DEVICE_BASES, is_connected, is_device_type
 from hextools.catalog.namespace import SIGNAL_TYPES as _SIGNAL_TYPES
-from hextools.catalog.namespace import is_connected, is_device_type
 from hextools.catalog.namespace import iter_children as _iter_children
 from hextools.catalog.namespace import looks_like_device as _looks_like_device
 from hextools.catalog.namespace import walk_namespace as _walk_namespace
+
+logger = logging.getLogger(__name__)
 
 _QUALIFIED_NAME = re.compile(r"[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*")
 _PROTOCOLS = sorted(
@@ -78,6 +82,82 @@ class Units:
     units: str
 
 
+def _device_kind_names(items: tuple[Any, ...], what: str) -> None:
+    """Check each class item is a public device class or a runtime protocol.
+
+    Raises
+    ------
+    TypeError
+        If one isn't.
+    """
+    for item in items:
+        if not isinstance(item, type):
+            continue
+        if getattr(item, "_is_protocol", False):
+            if not getattr(item, "_is_runtime_protocol", False):
+                raise TypeError(
+                    f"{what}: protocol {item.__name__} isn't runtime-checkable"
+                )
+            continue
+        if not is_device_type(item):
+            raise TypeError(f"{what}: {item.__name__} is not a device class")
+        name = qualified_name(item)
+        if name is None or _is_private(name):
+            # The registry lists only public classes, so it could never match.
+            raise TypeError(f"{what}: {item.__name__} is not a public class")
+
+
+@dataclasses.dataclass(frozen=True, init=False)
+class Excluding:
+    """``Annotated`` metadata ruling out devices by class, protocol, or name.
+
+    Takes classes or protocols, and device names (registry paths, e.g.
+    ``"stage.x"``) for single devices: ``Annotated[Movable, Excluding(Slits)]``
+    takes any movable but slits, and ``Excluding("sample_x")`` any but that.
+    Only for a device class or protocol, a union of them, or either or None;
+    for a list, restrict the items: ``list[Annotated[Movable, Excluding(...)]]``.
+
+    Raises
+    ------
+    TypeError
+        If an argument is neither a device name nor a public device class or
+        runtime protocol.
+    """
+
+    items: tuple[type | str, ...]
+
+    def __init__(self, *items: type | str):
+        if not items or not all(isinstance(i, type | str) for i in items):
+            raise TypeError("Excluding takes device names, classes or protocols")
+        _device_kind_names(items, "Excluding")
+        object.__setattr__(self, "items", items)
+
+
+@dataclasses.dataclass(frozen=True, init=False)
+class Including:
+    """``Annotated`` metadata making exceptions to :class:`Excluding`.
+
+    Takes classes or protocols, and device names (registry paths) for single
+    devices, e.g. ``Annotated[Movable, Excluding(Slits), Including("sample_x")]``.
+    An included device must still fit the hinted type. Usable where
+    :class:`Excluding` is.
+
+    Raises
+    ------
+    TypeError
+        If an argument is neither a device name nor a public device class or
+        runtime protocol.
+    """
+
+    items: tuple[type | str, ...]
+
+    def __init__(self, *items: type | str):
+        if not items or not all(isinstance(i, type | str) for i in items):
+            raise TypeError("Including takes device names, classes or protocols")
+        _device_kind_names(items, "Including")
+        object.__setattr__(self, "items", items)
+
+
 def set_type(obj: Movable[Any]) -> type | None:
     """Return the value type ``obj.set`` takes, or None if it can't be determined."""
     if isinstance(obj, Signal) and obj.datatype is not None:
@@ -101,9 +181,42 @@ def set_type(obj: Movable[Any]) -> type | None:
 
 
 def qualified_name(obj: Any) -> str | None:
-    """Return ``module.QualName`` of a class or function, or None if not importable."""
-    name = f"{getattr(obj, '__module__', '')}.{getattr(obj, '__qualname__', '')}"
+    """Return ``module.QualName`` of a class or function, or None if not importable.
+
+    An object defined in a private module, e.g. ``ophyd_async.core._device``, is
+    named by the package above it if that re-exports it, e.g.
+    ``ophyd_async.core.Device``.
+    """
+    module = getattr(obj, "__module__", None) or ""
+    qualname = getattr(obj, "__qualname__", None) or ""
+    name = f"{_public_module(module, qualname, obj)}.{qualname}"
     return name if _QUALIFIED_NAME.fullmatch(name) else None
+
+
+def _is_private(name: str) -> bool:
+    """Whether a qualified name has a private (``_``-prefixed, not dunder) part."""
+    return any(
+        part.startswith("_") and not (part.startswith("__") and part.endswith("__"))
+        for part in name.split(".")
+    )
+
+
+def _public_module(module: str, qualname: str, obj: Any) -> str:
+    """Return the public package that re-exports ``obj`` from private ``module``.
+
+    That is the package above ``module``'s first private (``_``-prefixed) part;
+    ``module`` itself if that package doesn't have ``obj`` as ``qualname``.
+    """
+    parts = module.split(".")
+    private = next((i for i, part in enumerate(parts) if part.startswith("_")), 0)
+    if private == 0:
+        return module  # public, or private at the top, e.g. ``__main__``
+    package = ".".join(parts[:private])
+    # A package is imported before its submodules, so it is already loaded.
+    found: Any = sys.modules.get(package)
+    for attr in qualname.split("."):
+        found = getattr(found, attr, None)
+    return package if found is obj else module
 
 
 # -- Type expressions ---------------------------------------------------------
@@ -275,6 +388,37 @@ def _device_mismatch(source: dict[str, Any], target: dict[str, Any]) -> str | No
                 return f"{cls.__name__} is not {name}"
         if issubclass(cls, _SIGNAL_TYPES) and not target.get("signals", False):
             return f"{cls.__name__} is a signal, not a device"
+        if (reason := _exclusion_mismatch(cls, target, protocols)) is not None:
+            return reason
+    return None
+
+
+def _exclusion_mismatch(
+    cls: type, target: dict[str, Any], protocols: dict[str, type]
+) -> str | None:
+    """Return why instances of ``cls`` may be excluded by ``target``, or None.
+
+    Excluded and included device names can't be checked against a class, so
+    don't count.
+    """
+
+    def kinds(prefix: str) -> list[type]:
+        found = [pydoc.locate(n) for n in target.get(f"{prefix}_classes", [])]
+        found += [protocols[p] for p in target.get(f"{prefix}_protocols", [])]
+        return [k for k in found if isinstance(k, type)]
+
+    excluded, included = kinds("exclude"), kinds("include")
+
+    def covered(kind: type, by: list[type]) -> bool:
+        return any(_class_satisfies(kind, k) for k in by)
+
+    if covered(cls, excluded) and not covered(cls, included):
+        return f"{cls.__name__} is excluded"
+    for kind in excluded:
+        # A base class of an excluded class may be an instance of it.
+        is_class = not getattr(kind, "_is_protocol", False)
+        if is_class and issubclass(kind, cls) and not covered(kind, included):
+            return f"a {cls.__name__} may be an excluded {kind.__name__}"
     return None
 
 
@@ -382,7 +526,10 @@ def _union(options: list[Any], records: set[type]) -> dict[str, Any]:
     exprs = [_type_expr(o, records) for o in options if o not in (None, type(None))]
     # A union of device classes is one device type that accepts any of them.
     if len(exprs) > 1 and all(
-        e["kind"] == "device" and "classes" in e and "protocols" not in e for e in exprs
+        e["kind"] == "device"
+        and "classes" in e
+        and set(e) <= {"kind", "classes", "signals"}
+        for e in exprs
     ):
         merged: dict[str, Any] = {
             "kind": "device",
@@ -410,10 +557,20 @@ _CONSTRAINT_KEYS = {
 
 
 def _constrain(expr: dict[str, Any], metadata: list[Any]) -> dict[str, Any]:
-    """Apply ``Annotated`` metadata (``Units`` and annotated-types constraints)."""
+    """Apply ``Annotated`` metadata.
+
+    That is ``Units``, ``Excluding``, ``Including``, and annotated-types
+    constraints.
+    """
     expr = dict(expr)
     keys = _CONSTRAINT_KEYS.get(expr["kind"], {})
     for item in metadata:
+        if isinstance(item, Excluding):
+            expr = _restrict_devices(expr, "exclude", item.items)
+            continue
+        if isinstance(item, Including):
+            expr = _restrict_devices(expr, "include", item.items)
+            continue
         if isinstance(item, Units) and expr["kind"] in ("number", "integer"):
             expr["units"] = item.units
         for attr, key in keys.items():
@@ -426,6 +583,47 @@ def _constrain(expr: dict[str, Any], metadata: list[Any]) -> dict[str, Any]:
                 expr["minimum"] = gt + 1
             if isinstance(lt := getattr(item, "lt", None), int):
                 expr["maximum"] = lt - 1
+    return expr
+
+
+def _restrict_devices(
+    expr: dict[str, Any], prefix: str, items: tuple[Any, ...]
+) -> dict[str, Any]:
+    """Add ``{prefix}_classes``/``_protocols``/``_devices`` to ``expr``'s devices.
+
+    Raises
+    ------
+    TypeError
+        If ``expr`` is not a device type, a union of them, or either or None.
+    """
+    kind = expr.get("kind")
+    if kind == "optional":
+        return {**expr, "of": _restrict_devices(expr["of"], prefix, items)}
+    options = expr.get("options", []) if kind == "union" else [expr]
+    if not options or any(o.get("kind") != "device" for o in options):
+        what = "Excluding" if prefix == "exclude" else "Including"
+        raise TypeError(
+            f"{what} only applies to a device class or protocol, a union of them, "
+            "or one of those or None; e.g. use list[Annotated[Motor, ...]] for a list"
+        )
+    restricted = [_restrict_device(o, prefix, items) for o in options]
+    return {**expr, "options": restricted} if kind == "union" else restricted[0]
+
+
+def _restrict_device(
+    expr: dict[str, Any], prefix: str, items: tuple[Any, ...]
+) -> dict[str, Any]:
+    expr = dict(expr)
+    for item in items:
+        if isinstance(item, str):
+            key, name = "devices", item
+        elif getattr(item, "_is_protocol", False):
+            key, name = "protocols", item.__name__
+        else:
+            key, name = "classes", qualified_name(item)
+        names = expr.setdefault(f"{prefix}_{key}", [])
+        if name not in names:
+            names.append(name)
     return expr
 
 
@@ -633,11 +831,15 @@ def plan_catalog(namespace: Mapping[str, Any], revision: int = 0) -> dict[str, A
         The catalog's revision.
     """
     device_paths = {id(obj): path for path, obj in _walk_namespace(namespace).items()}
-    plans = {
-        name: describe_plan(name, obj, device_paths)
-        for name, obj in sorted(namespace.items())
-        if not name.startswith("_") and is_plan(obj)
-    }
+    plans = {}
+    for name, obj in sorted(namespace.items()):
+        if name.startswith("_") or not is_plan(obj):
+            continue
+        try:
+            plans[name] = describe_plan(name, obj, device_paths)
+        except TypeError:
+            # e.g. Excluding on a non-device parameter; the rest are still usable.
+            logger.exception("Plan %r left out of the catalog", name)
     return {"schema_version": SCHEMA_VERSION, "revision": revision, "plans": plans}
 
 
@@ -703,7 +905,15 @@ def _node(
     parents: list[tuple[Any, dict[str, dict[str, Any]]]],
     ancestors: set[int],
 ) -> dict[str, Any]:
-    classes = [n for c in type(obj).__mro__[:-1] if (n := qualified_name(c))]
+    # Only public device classes: mixins, protocols and private bases say
+    # nothing a plan's type would match.
+    classes = [
+        n
+        for c in type(obj).__mro__
+        if issubclass(c, DEVICE_BASES)
+        and (n := qualified_name(c))
+        and not _is_private(n)
+    ]
     node: dict[str, Any] = {
         "classes": classes or [type(obj).__name__],
         "protocols": [n for n, p in _PROTOCOLS if _satisfies(obj, p)],

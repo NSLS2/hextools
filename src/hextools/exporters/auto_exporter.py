@@ -44,7 +44,7 @@ from hextools.specs import (
     XRD_SCAN_V1,
 )
 
-logger = logging.getLogger("hextools.exporters.auto_exporter")
+logger = logging.getLogger(__name__)
 
 EXPORTERS: dict[tuple[str, str | None], Callable[..., Any]] = {
     (
