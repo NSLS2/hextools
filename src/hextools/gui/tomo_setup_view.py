@@ -26,11 +26,11 @@ from qtpy.QtWidgets import (
 )
 
 from hextools.gui.device_progress_viewer import QtReWaitingHookMonitor
-from hextools.gui.job_form import QtJobForm
+from hextools.gui.job_form_widget import QtJobFormWidget
 from hextools.gui.misc.tabbed_detectors_widget import QtTabbedDetectorsWidget
 from hextools.gui.movable_control import QtMovableControl
 from hextools.gui.movable_group import QtMovableGroup
-from hextools.gui.plan_widget import QtPlanWidget
+from hextools.gui.plan_form_widget import QtPlanFormWidget
 from hextools.gui.run_engine_clients import RunEngineClient
 from hextools.gui.shutter_status import QtShutterStatus, ShutterPlanBuilder
 
@@ -42,20 +42,19 @@ ROTATION_ANGLES = (0.0, 90.0, 180.0, 270.0, 360.0)
 class AxisAligner:
     """How the "Align Axis" tab scans a sphere and aligns the rotation axis.
 
-    The tab shows a :class:`QtJobForm` for the fields of dataclass
-    ``parameters``, but ``camera_field``, which is given the name of the camera
-    whose tab is shown. Its Align button calls ``align`` with the parameters in
-    a background thread, while the log below the form shows what is logged to
+    The tab shows a :class:`QtJobFormWidget` for the parameters of ``align``,
+    but ``camera_parameter``, which is given the name of the camera whose tab
+    is shown. Its Align button calls ``align`` with them, by keyword, in a
+    background thread, while the log below the form shows what is logged to
     ``logger`` (default: everything). Then ``on_exit``, if given, is called on
     the GUI thread with what ``align`` returned, e.g. to show the results.
     """
 
-    parameters: type
-    align: Callable[[Any], Any]
+    align: Callable[..., Any]
     logger: str | None = None
     on_exit: Callable[[Any], Any] | None = None
-    #: Field of ``parameters`` that is given the shown camera; None for none.
-    camera_field: str | None = "camera"
+    #: Parameter of ``align`` that is given the shown camera; None for none.
+    camera_parameter: str | None = "camera"
 
 
 class QtTomoSetupView(QWidget):
@@ -221,7 +220,9 @@ class QtTomoSetupView(QWidget):
         tab = QWidget()
         layout = QVBoxLayout(tab)
         shown = [part for part in parts if part is not None]
-        growing = [isinstance(part, QtPlanWidget | QtJobForm) for part in shown]
+        growing = [
+            isinstance(part, QtPlanFormWidget | QtJobFormWidget) for part in shown
+        ]
         for part, grows in zip(shown, growing, strict=True):
             layout.addWidget(part, stretch=int(grows))
         if not any(growing):
@@ -277,16 +278,15 @@ class QtTomoSetupView(QWidget):
         )
         return box
 
-    def _alignment_form(self, aligner: AxisAligner | None) -> QtJobForm | None:
+    def _alignment_form(self, aligner: AxisAligner | None) -> QtJobFormWidget | None:
         """Return the form of the alignment parameters, its Align button and log."""
         if aligner is None:
             return None
         callbacks = {}
-        if aligner.camera_field is not None:
-            callbacks[aligner.camera_field] = self.shown_camera
-        return QtJobForm(
+        if aligner.camera_parameter is not None:
+            callbacks[aligner.camera_parameter] = self.shown_camera
+        return QtJobFormWidget(
             self._re_client,
-            aligner.parameters,
             aligner.align,
             title="Alignment",
             button_text="Align",
@@ -316,7 +316,7 @@ class QtTomoSetupView(QWidget):
             return None
         if plan not in self._re_client.plan_catalog:
             return QLabel(f"{plan} is not available")
-        form = QtPlanWidget(self._re_client, plan, title=title)
+        form = QtPlanFormWidget(self._re_client, plan, title=title)
         if values:
             form.set_values(values)
         return form

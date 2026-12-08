@@ -46,13 +46,13 @@ from hextools.gui._theme import apply_bnl_theme, saved_theme
 from hextools.gui.available_devices import QtAvailableDevices
 from hextools.gui.device_progress_viewer import QtReWaitingHookMonitor
 from hextools.gui.misc import QtTabbedDetectorsWidget, QtWeatherWidget
+from hextools.gui.plan_form_widget import QtPlanFormWidget
 from hextools.gui.plan_status import (
     QtPlanExecutionView,
     QtPlanHistory,
     QtPlanLogView,
     QtPlanStatus,
 )
-from hextools.gui.plan_widget import QtPlanWidget
 from hextools.gui.proposal_info import QtProposalInfo
 from hextools.gui.queue_controls import QtQueueControls
 from hextools.gui.queue_editor import QtQueuePage
@@ -107,7 +107,7 @@ def _plan_tabs(
     plans: dict[str, str],
     detectors: QtTabbedDetectorsWidget | None = None,
 ) -> QTabWidget:
-    """Tabs of :class:`QtPlanWidget`, by tab label to plan name.
+    """Tabs of :class:`QtPlanFormWidget`, by tab label to plan name.
 
     With ``detectors``, a plan's detector parameter (see
     :data:`DETECTOR_PARAMETERS`) is the detector(s) of its selected tab when
@@ -120,7 +120,7 @@ def _plan_tabs(
             callbacks = selected_detector_callbacks(
                 re_client.plan_catalog[plan], detectors
             )
-        tabs.addTab(QtPlanWidget(re_client, plan, value_callbacks=callbacks), label)
+        tabs.addTab(QtPlanFormWidget(re_client, plan, value_callbacks=callbacks), label)
     return tabs
 
 
@@ -367,10 +367,10 @@ class QtBeamlineView(QWidget):
 
         # Side column: a tabbed selector offering the beamline plans.
         plan_tabs = QTabWidget()
-        plan_tabs.addTab(QtPlanWidget(re_client, "move_motor"), "Motors")
+        plan_tabs.addTab(QtPlanFormWidget(re_client, "move_motor"), "Motors")
         plan_tabs.addTab(self._slits_tab(re_client), "Slits")
         plan_tabs.addTab(
-            QtPlanWidget(re_client, "set_fe_aperture"), "Frontend Aperture"
+            QtPlanFormWidget(re_client, "set_fe_aperture"), "Frontend Aperture"
         )
         plan_tabs.addTab(self._filters_tab(re_client), "Filters")
         plan_tabs.addTab(self._beam_mode_tab(re_client), "Change Beam Mode")
@@ -381,7 +381,7 @@ class QtBeamlineView(QWidget):
             "Store Settings": "store_device_settings",
             "Apply Settings": "apply_device_settings",
         }.items():
-            plan_tabs.addTab(QtPlanWidget(re_client, plan), label)
+            plan_tabs.addTab(QtPlanFormWidget(re_client, plan), label)
 
         side = QVBoxLayout()
         side.addWidget(plan_tabs, stretch=1)

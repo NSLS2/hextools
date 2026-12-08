@@ -1,7 +1,6 @@
 import logging
 import os
 import time
-from dataclasses import dataclass
 from typing import cast
 
 import pytest
@@ -24,7 +23,7 @@ from qtpy.QtWidgets import (  # noqa: E402
 from hextools.gui import _ipython  # noqa: E402
 from hextools.gui.device_progress_viewer import QtReWaitingHookMonitor  # noqa: E402
 from hextools.gui.movable_control import QtMovableControl  # noqa: E402
-from hextools.gui.plan_widget import QtPlanWidget  # noqa: E402
+from hextools.gui.plan_form_widget import QtPlanFormWidget  # noqa: E402
 from hextools.gui.run_engine_clients import InProcessRunEngineClient  # noqa: E402
 from hextools.gui.tomo_setup_view import AxisAligner, QtTomoSetupView  # noqa: E402
 
@@ -102,7 +101,7 @@ def test_tabs_move_the_rotation_stage_through_the_client(RE, monkeypatch):
         # Only the motor in the registry gets a row.
         sample = _box(_tab_widget(tabs, 1), "Sample Position")
         assert [c.path for c in sample.findChildren(QtMovableControl)] == ["x1"]
-        assert _tab_widget(tabs, 0).findChildren(QtPlanWidget)
+        assert _tab_widget(tabs, 0).findChildren(QtPlanFormWidget)
         # No alignment plan or motors given.
         assert not _tab_widget(tabs, 2).findChildren(QWidget)
         assert view.findChildren(QtReWaitingHookMonitor)
@@ -146,26 +145,17 @@ def _tab_widget(tabs, index: int):
     return widget
 
 
-@dataclass
-class _Alignment:
-    camera: str
-    exposure_time: float
-    auto_adjust: bool = False
-
-
 def test_align_runs_the_aligner_with_the_shown_camera(RE, monkeypatch):
     app = QApplication.instance() or QApplication([])
-    params: list[_Alignment] = []
+    params: list[tuple] = []
     shown: list[object] = []
 
-    def align(p: _Alignment):
-        params.append(p)
-        logging.getLogger("hextools_test.align").warning("scanning %s", p.camera)
+    def align(camera: str, exposure_time: float, auto_adjust: bool = False):
+        params.append((camera, exposure_time, auto_adjust))
+        logging.getLogger("hextools_test.align").warning("scanning %s", camera)
         return "results"
 
-    aligner = AxisAligner(
-        _Alignment, align, logger="hextools_test.align", on_exit=shown.append
-    )
+    aligner = AxisAligner(align, logger="hextools_test.align", on_exit=shown.append)
     view = _view(RE, aligner=aligner)
     form = view.alignment_form
     assert form is not None
@@ -181,7 +171,7 @@ def test_align_runs_the_aligner_with_the_shown_camera(RE, monkeypatch):
             app.processEvents()
             time.sleep(0.01)
         assert shown == ["results"]
-        assert params == [_Alignment("kinetix1", 0.25, True)]
+        assert params == [("kinetix1", 0.25, True)]
         assert form.log_view is not None
         assert "scanning kinetix1" in form.log_view.text()
     finally:

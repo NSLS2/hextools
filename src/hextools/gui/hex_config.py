@@ -1,7 +1,7 @@
 """HEX-specific policy adapters for generic GUI extension points."""
 
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Annotated, Any
 
 from annotated_types import Ge, Gt
@@ -181,7 +181,7 @@ _TOMO_ALIGNMENT_PITCH = "sample_tower.pitch"
 _TILED_RUN_TIMEOUT = 30.0
 
 
-@dataclass
+@dataclass(frozen=True)
 class TomoAlignmentCrop:
     """Pixels cropped from each edge of the projections before fitting.
 
@@ -203,12 +203,37 @@ class TomoAlignmentCrop:
     right: Annotated[int, Ge(0)] = 0
 
 
-@dataclass
-class TomoAxisAlignment:
-    """Parameters of an alignment of the tomography rotation axis.
+DEFAULT_TOMO_ALIGNMENT_CROP = TomoAlignmentCrop()
 
-    Attributes
+
+def align_tomo_axis(
+    re_client: RunEngineClient,
+    tiled_client: Any,
+    *,
+    camera: str,
+    exposure_time: Annotated[float, Gt(0)],
+    auto_adjust: bool = False,
+    num_projections: Annotated[int, Ge(37)] = 37,
+    crop: Annotated[TomoAlignmentCrop, Inline()] = DEFAULT_TOMO_ALIGNMENT_CROP,
+    threshold_ratio: Annotated[float, Gt(0)] = 1.0,
+    on_result: Callable[[Any, str], Any] | None = None,
+):
+    """Align HEX's rotation axis, from a tomography setup view's Align button.
+
+    Runs ``tomo_alignment_scan`` with ``camera`` (in the GUI thread, as the
+    in-process RunEngine needs), and finds the roll and tilt from the run in
+    ``tiled_client``; with ``auto_adjust``, corrects them with the camera's
+    rotation and the sample tower pitch, and scans again to check. Called in a
+    worker thread, with the clients and ``on_result`` bound; the rest are the
+    Align form's fields. See
+    :func:`~hextools.plans.tomography.alignment.align_rotation_axis`.
+
+    Parameters
     ----------
+    re_client : RunEngineClient
+        Runs the scans and moves the motors.
+    tiled_client : tiled container
+        Where the scans' runs are read back from.
     camera : str
         Registry name of the camera to scan with.
     exposure_time : float
@@ -222,32 +247,8 @@ class TomoAxisAlignment:
         Pixels cropped from each edge before fitting.
     threshold_ratio : float
         Factor on the threshold that picks the sphere out of the background.
-    """
-
-    camera: str
-    exposure_time: Annotated[float, Gt(0)]
-    auto_adjust: bool = False
-    num_projections: Annotated[int, Ge(37)] = 37
-    crop: Annotated[TomoAlignmentCrop, Inline()] = field(
-        default_factory=TomoAlignmentCrop
-    )
-    threshold_ratio: Annotated[float, Gt(0)] = 1.0
-
-
-def align_tomo_axis(
-    re_client: RunEngineClient,
-    tiled_client: Any,
-    request: TomoAxisAlignment,
-    on_result: Callable[[Any, str], Any] | None = None,
-):
-    """Align HEX's rotation axis as a tomography setup view's Align button asks.
-
-    Runs ``tomo_alignment_scan`` with ``request.camera`` (in the GUI thread, as
-    the in-process RunEngine needs), and finds the roll and tilt from the run
-    in ``tiled_client``; with ``request.auto_adjust``, corrects them with the
-    camera's rotation and the sample tower pitch, and scans again to check.
-    Called in a worker thread; see
-    :func:`~hextools.plans.tomography.alignment.align_rotation_axis`.
+    on_result : callable, optional
+        Called with each result as soon as it's found, and what it is of.
 
     Returns
     -------
@@ -260,8 +261,7 @@ def align_tomo_axis(
     from hextools.gui.run_engine_clients import DeviceName
     from hextools.plans.tomography import alignment
 
-    camera = request.camera
-    if request.auto_adjust and camera not in _TOMO_ALIGNMENT_CORRECTIONS:
+    if auto_adjust and camera not in _TOMO_ALIGNMENT_CORRECTIONS:
         raise ValueError(
             f"Auto adjust isn't set up for {camera}: only "
             f"{', '.join(_TOMO_ALIGNMENT_CORRECTIONS)}."
@@ -272,15 +272,14 @@ def align_tomo_axis(
             re_client.execute_plan,
             _TOMO_ALIGNMENT_PLAN,
             DeviceName(camera),
-            exposure_time=request.exposure_time,
-            num_projections=request.num_projections,
+            exposure_time=exposure_time,
+            num_projections=num_projections,
         )
         if not uids:
             raise RuntimeError("The alignment scan wrote no run.")
         return uids[-1]
 
     def check(uid: str) -> alignment.AlignmentResult:
-        crop = request.crop
         deadline = time.monotonic() + _TILED_RUN_TIMEOUT
         while True:
             try:
@@ -291,7 +290,7 @@ def align_tomo_axis(
                     right_crop=crop.right,
                     top_crop=crop.top,
                     bottom_crop=crop.bottom,
-                    ratio=request.threshold_ratio,
+                    ratio=threshold_ratio,
                     show_plots=False,
                 )
             except KeyError:
@@ -304,7 +303,7 @@ def align_tomo_axis(
     return alignment.align_rotation_axis(
         scan,
         check,
-        auto_adjust=request.auto_adjust,
+        auto_adjust=auto_adjust,
         get_position=lambda name: re_client.get_value(name).result(timeout=10),
         move=lambda name, value: re_client.set_value(name, value).result(),
         camera_rotation=camera_rotation,
@@ -371,7 +370,6 @@ def tomo_setup_view(
         run_in_gui_thread(show)
 
     aligner = AxisAligner(
-        TomoAxisAlignment,
         partial(align_tomo_axis, re_client, tiled_client, on_result=show_result),
         logger=alignment.__name__,
     )

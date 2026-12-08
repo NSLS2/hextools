@@ -11,7 +11,7 @@ pytest.importorskip("qtpy")
 from bluesky import RunEngine
 from qtpy.QtWidgets import QApplication, QCheckBox, QLineEdit
 
-from hextools.gui.plan_widget import QtPlanWidget
+from hextools.gui.plan_form_widget import QtPlanFormWidget
 from hextools.gui.run_engine_clients import InProcessRunEngineClient
 from hextools.gui.type_fields import ScalarField
 from hextools.plans.edxd import (
@@ -20,9 +20,9 @@ from hextools.plans.edxd import (
 )
 
 
-def _plan_widget(plan) -> QtPlanWidget:
+def _plan_widget(plan) -> QtPlanFormWidget:
     client = InProcessRunEngineClient({"RE": RunEngine({}), plan.__name__: plan})
-    return QtPlanWidget(client, plan.__name__)
+    return QtPlanFormWidget(client, plan.__name__)
 
 
 @pytest.mark.parametrize("plan", [edxd_scan, edxd_custom_pos_list_grid])

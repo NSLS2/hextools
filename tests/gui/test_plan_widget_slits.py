@@ -10,7 +10,7 @@ from nslsii.ophyd_async.devices import Slits, move_slits  # noqa: E402
 from qtpy.QtWidgets import QApplication  # noqa: E402
 
 from hextools.catalog.generate import qualified_name  # noqa: E402
-from hextools.gui.plan_widget import QtPlanWidget  # noqa: E402
+from hextools.gui.plan_form_widget import QtPlanFormWidget  # noqa: E402
 from hextools.gui.run_engine_clients import InProcessRunEngineClient  # noqa: E402
 from hextools.gui.type_fields import DeviceField, ScalarField  # noqa: E402
 
@@ -21,7 +21,7 @@ def test_slits_form_offers_device_optional_centers_gaps_and_relative():
         "RE": RunEngine({}, call_returns_result=True),
         "move_slits": move_slits,
     }
-    widget = QtPlanWidget(InProcessRunEngineClient(namespace), "move_slits")
+    widget = QtPlanFormWidget(InProcessRunEngineClient(namespace), "move_slits")
     try:
         scalars = {
             name: (field.kind, field.required)

@@ -8,7 +8,7 @@ pytest.importorskip("qtpy")
 from bluesky import RunEngine  # noqa: E402
 from qtpy.QtWidgets import QApplication  # noqa: E402
 
-from hextools.gui.plan_widget import QtPlanWidget  # noqa: E402
+from hextools.gui.plan_form_widget import QtPlanFormWidget  # noqa: E402
 from hextools.gui.run_engine_clients import InProcessRunEngineClient  # noqa: E402
 from hextools.gui.type_fields import ChoiceField  # noqa: E402
 from hextools.plans.radiography import take_radiograph  # noqa: E402
@@ -33,7 +33,7 @@ from hextools.plans.tomography.flyscans import (
 def test_plan_form_offers_the_proc_filter_type_defaulting_to_average(plan):
     app = QApplication.instance() or QApplication([])
     namespace = {"RE": RunEngine({}, call_returns_result=True), plan.__name__: plan}
-    widget = QtPlanWidget(InProcessRunEngineClient(namespace), plan.__name__)
+    widget = QtPlanFormWidget(InProcessRunEngineClient(namespace), plan.__name__)
     try:
         combos = {
             name: field.combo

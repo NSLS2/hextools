@@ -305,7 +305,7 @@ and the GUI's Scan Browser find runs of a given kind. To add one:
 
 The GUI lives in `src/hextools/gui/`. Each technique tab (Beamline, Tomography,
 EDXD, ...) is a class in `src/hextools/gui/__main__.py` with a column of plan
-tabs. Each plan tab is a `QtPlanWidget`, which builds its form from the plan's
+tabs. Each plan tab is a `QtPlanFormWidget`, which builds its form from the plan's
 signature, so adding a plan is usually one line.
 
 ### Adding a plan tab
@@ -317,11 +317,11 @@ Import the plan at the top of `__main__.py` and add a tab to the technique's
 from hextools.plans.tomography.survey import height_survey
 
 ...
-plan_tabs.addTab(QtPlanWidget(re_client, tomo_flyscan), "Flyscan")
-plan_tabs.addTab(QtPlanWidget(re_client, height_survey), "Height Survey")
+plan_tabs.addTab(QtPlanFormWidget(re_client, tomo_flyscan), "Flyscan")
+plan_tabs.addTab(QtPlanFormWidget(re_client, height_survey), "Height Survey")
 ```
 
-`QtPlanWidget(re_client, plan, title=None)` takes the RunEngine (in-process
+`QtPlanFormWidget(re_client, plan, title=None)` takes the RunEngine (in-process
 mode) or Queue Server client, and the plan function. The form's title defaults
 to the function name in title case; pass `title=` to override it.
 
@@ -384,7 +384,7 @@ saved:
 def selected_camera() -> AreaDetector:
     return cameras.current_detector()
 
-QtPlanWidget(re_client, "take_radiograph", value_callbacks={"detector": selected_camera})
+QtPlanFormWidget(re_client, "take_radiograph", value_callbacks={"detector": selected_camera})
 ```
 
 The parameter has no entry in the form. The returned value is checked
@@ -405,6 +405,29 @@ def move_motor(motor: AsyncEpicsMotor, value: float, timeout: float | None = Non
     yield from bps.mv(motor, value, timeout=timeout)
 ```
 
+### A form for a function
+
+`QtJobFormWidget(re_client, job)` builds the same kind of form for any
+function's keyword parameters, from its annotations, defaults and docstring,
+and its button calls the function with them in a background thread, with its
+log below the form. Arguments bound with `functools.partial` get no input,
+`value_callbacks` work as for plans, and `on_exit` gets the result on the GUI
+thread. The tomography setup view's **Align** form is one:
+
+```python
+QtJobFormWidget(
+    re_client,
+    partial(align_tomo_axis, re_client, tiled_client),
+    title="Alignment",
+    button_text="Align",
+    logger="hextools.plans.tomography.alignment",
+    value_callbacks={"camera": shown_camera},
+)
+```
+
+Both forms are `QtTypedFormWidget`s, which build the fields, scroll them, and
+report invalid values; they differ only in what their buttons do.
+
 ### Adding a technique tab
 
 To add a new technique, create a view class next to the existing ones and add
@@ -424,7 +447,7 @@ class QtImagingView(QWidget):
         top.addWidget(detectors, stretch=3)
 
         plan_tabs = QTabWidget()
-        plan_tabs.addTab(QtPlanWidget(re_client, height_survey), "Height Survey")
+        plan_tabs.addTab(QtPlanFormWidget(re_client, height_survey), "Height Survey")
         top.addWidget(plan_tabs, stretch=1)
 
         vbox = QVBoxLayout()
@@ -463,7 +486,7 @@ PVs, specialized labels/defaults, or beamline policy. Configure those through
 generic extension points; where none exists, defer the request. For example,
 `QtShutterStatus` takes explicit readbacks and a command-builder callback;
 `gui/hex_config.py` owns HEX discovery and manual-shutter settling policy.
-`QtPlanWidget` has no device-specific overrides. This is a blocking
+`QtPlanFormWidget` has no device-specific overrides. This is a blocking
 architectural boundary, not a feature-restoration mechanism.
 
 The documentation is built with Sphinx and MyST Markdown from `docs/`. The GUI

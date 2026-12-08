@@ -12,7 +12,8 @@ _GENERIC = ("hextools.gui.", "hextools.log", "hextools.catalog")
 @pytest.mark.parametrize(
     "module",
     [
-        "plan_widget",
+        "plan_form_widget",
+        "typed_form_widget",
         "type_fields",
         "shutter_status",
         "run_engine_clients",
@@ -20,7 +21,7 @@ _GENERIC = ("hextools.gui.", "hextools.log", "hextools.catalog")
         "tomo_setup_view",
         "log_view",
         "jobs",
-        "job_form",
+        "job_form_widget",
         "scan_browser",
     ],
 )

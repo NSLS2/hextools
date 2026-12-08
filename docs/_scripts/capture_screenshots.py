@@ -55,7 +55,7 @@ from hextools.gui.__main__ import launch_local_viewer  # noqa: E402
 from hextools.gui.device_progress_viewer import QtReWaitingHookMonitor  # noqa: E402
 from hextools.gui.misc import QtTabbedDetectorsWidget, QtWeatherWidget  # noqa: E402
 from hextools.gui.plan_status import QtPlanProgressView, QtPlanStatus  # noqa: E402
-from hextools.gui.plan_widget import QtPlanWidget  # noqa: E402
+from hextools.gui.plan_form_widget import QtPlanFormWidget  # noqa: E402
 from hextools.gui.proposal_info import QtProposalInfo  # noqa: E402
 from hextools.gui.re_execution_controls import QtReExecutionControls  # noqa: E402
 from hextools.gui.shutter_status import QtShutterStatus  # noqa: E402
@@ -163,7 +163,7 @@ pump(0.5)
 tomography = tabs.widget(index["Tomography"])
 detectors = visible(tomography, QtTabbedDetectorsWidget)
 plan_tabs = visible(
-    tomography, QTabWidget, lambda w: isinstance(w.currentWidget(), QtPlanWidget)
+    tomography, QTabWidget, lambda w: isinstance(w.currentWidget(), QtPlanFormWidget)
 )
 plan_tabs.setCurrentIndex(
     next(i for i in range(plan_tabs.count()) if plan_tabs.tabText(i) == "Flyscan")

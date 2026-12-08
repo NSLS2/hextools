@@ -48,15 +48,21 @@ def test_frames_reach_viewers_through_push_frame():
     assert pushed == [frame]
 
 
-def test_mock_germ_frames_reach_the_viewer_through_the_client(RE, monkeypatch):
+def test_mock_germ_frames_reach_the_viewer_through_the_client(
+    RE, monkeypatch, tmp_path
+):
     from bluesky.run_engine import call_in_bluesky_event_loop
-    from ophyd_async.core import init_devices, set_mock_value
+    from ophyd_async.core import (
+        UUIDFilenameProvider,
+        YMDPathProvider,
+        init_devices,
+        set_mock_value,
+    )
 
     from hextools.devices.detectors.germ import GeRMDetector
     from hextools.gui.__main__ import GERM_IMAGE_SHAPE, QtEDXDView
     from hextools.gui.run_engine_clients import InProcessRunEngineClient
     from hextools.plans import edxd
-    from hextools.utils.path_providers import mock_path_provider
 
     app = QApplication.instance() or QApplication([])
     shown: list[tuple[str, np.ndarray]] = []
@@ -66,7 +72,8 @@ def test_mock_germ_frames_reach_the_viewer_through_the_client(RE, monkeypatch):
         lambda self, name, frame: shown.append((name, frame)),
     )
     with init_devices(mock=True):
-        germ = GeRMDetector("GERM:", mock_path_provider("/tmp/germ"))
+        # As the profile's mock path provider.
+        germ = GeRMDetector("GERM:", YMDPathProvider(UUIDFilenameProvider(), tmp_path))
     plans = {name: getattr(edxd, name) for name in edxd.__all__}
     view = QtEDXDView(
         InProcessRunEngineClient({"RE": RE, "germ": germ, **plans}, mock=True)

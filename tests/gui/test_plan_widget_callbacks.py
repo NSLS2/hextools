@@ -11,7 +11,7 @@ from ophyd_async.sim import PatternGenerator, SimPointDetector  # noqa: E402
 from qtpy.QtWidgets import QApplication  # noqa: E402
 
 import hextools.plans.examples as examples  # noqa: E402
-from hextools.gui.plan_widget import QtPlanWidget  # noqa: E402
+from hextools.gui.plan_form_widget import QtPlanFormWidget  # noqa: E402
 from hextools.gui.run_engine_clients import InProcessRunEngineClient  # noqa: E402
 from hextools.gui.type_fields import CallbackField  # noqa: E402
 from hextools.plans.examples import Exposure, Region  # noqa: E402
@@ -47,7 +47,7 @@ def test_callback_values_are_taken_on_submission(client, ran):
         calls.append(1)
         return [det]  # a device object, named by the registry
 
-    widget = QtPlanWidget(client, "count", value_callbacks={"detectors": detectors})
+    widget = QtPlanFormWidget(client, "count", value_callbacks={"detectors": detectors})
     try:
         field = widget.fields["detectors"]
         assert isinstance(field, CallbackField)
@@ -68,7 +68,7 @@ def test_a_dataclass_from_a_callback_is_passed_as_a_record(client, ran):
     def exposure() -> Exposure:
         return Exposure(time=0.5, frames=2)
 
-    widget = QtPlanWidget(
+    widget = QtPlanFormWidget(
         client, "example_records", value_callbacks={"exposure": exposure}
     )
     try:
@@ -85,20 +85,22 @@ def test_a_return_hint_that_doesnt_fit_is_refused_at_init(client):
         return Region(0, 1)
 
     with pytest.raises(TypeError, match="returns Region, which may not fit"):
-        QtPlanWidget(client, "example_records", value_callbacks={"exposure": region})
+        QtPlanFormWidget(
+            client, "example_records", value_callbacks={"exposure": region}
+        )
 
     def maybe() -> int | None:
         return None
 
     with pytest.raises(TypeError, match="may be None"):
-        QtPlanWidget(
+        QtPlanFormWidget(
             client, "example_deeply_nested", value_callbacks={"repeats": maybe}
         )
 
 
 def test_a_callback_for_no_parameter_is_refused(client):
     with pytest.raises(ValueError, match="no parameter 'nope'"):
-        QtPlanWidget(client, "count", value_callbacks={"nope": lambda: 1})
+        QtPlanFormWidget(client, "count", value_callbacks={"nope": lambda: 1})
 
 
 @pytest.mark.parametrize(
@@ -109,7 +111,7 @@ def test_a_callback_for_no_parameter_is_refused(client):
     ],
 )
 def test_a_bad_callback_value_is_reported_and_not_run(client, ran, callback, status):
-    widget = QtPlanWidget(client, "count", value_callbacks={"num": callback})
+    widget = QtPlanFormWidget(client, "count", value_callbacks={"num": callback})
     try:
         widget.fields["detectors"].set_value(["det"])
         _submit(widget)

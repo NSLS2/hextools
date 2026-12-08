@@ -238,7 +238,7 @@ def test_edit_and_rerun_prefills_the_form_and_runs_the_edited_plan(
     def fail(parent, title, error):
         raise AssertionError(f"{title}: {error}")
 
-    monkeypatch.setattr("hextools.gui.plan_widget.show_plan_error", fail)
+    monkeypatch.setattr("hextools.gui.plan_form_widget.show_plan_error", fail)
     try:
         history._on_edit_clicked()
         (editor,) = history._editors.values()

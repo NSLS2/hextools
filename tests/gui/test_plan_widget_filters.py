@@ -14,7 +14,7 @@ from hextools.devices.filters import (
     Filter1UpstreamPosition,
     Filter2Position,
 )
-from hextools.gui.plan_widget import QtPlanWidget  # noqa: E402
+from hextools.gui.plan_form_widget import QtPlanFormWidget  # noqa: E402
 from hextools.gui.run_engine_clients import InProcessRunEngineClient  # noqa: E402
 from hextools.gui.type_fields import ChoiceField, DeviceField  # noqa: E402
 from hextools.plans.photon_delivery import set_filters
@@ -27,7 +27,7 @@ def test_filters_form_has_one_dropdown_per_filter_and_no_device_pickers():
         # As the profile binds it, with the filters and shutter filled in.
         "set_filters": partial(set_filters, *(object() for _ in range(4))),
     }
-    widget = QtPlanWidget(InProcessRunEngineClient(namespace), "set_filters")
+    widget = QtPlanFormWidget(InProcessRunEngineClient(namespace), "set_filters")
     try:
         combos = {
             name: field.combo

@@ -75,7 +75,7 @@ For item 11, `edxd_scan` and `edxd_custom_pos_list_grid` now default
 `save_as_tiff=True`, so **Save as TIFF** starts checked automatically.
 This also applies to Python calls that omit the argument; pass
 `save_as_tiff=False` (or uncheck the box) to select HDF5.
-There are no device-specific overrides in `QtPlanWidget`.
+There are no device-specific overrides in `QtPlanFormWidget`.
 
 ### Menus
 

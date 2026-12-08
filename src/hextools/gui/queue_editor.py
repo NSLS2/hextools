@@ -21,7 +21,7 @@ from qtpy.QtWidgets import (
 )
 
 from hextools.gui._client_signals import QtCatalog, QtPlanQueueChanges
-from hextools.gui.plan_widget import QtPlanWidget
+from hextools.gui.plan_form_widget import QtPlanFormWidget
 from hextools.gui.run_engine_clients import (
     PlanQueue,
     QueueError,
@@ -52,7 +52,7 @@ class QtQueueEditor(QWidget):
         self._items: tuple[QueueItem, ...] = ()
         # Rows above the queued plans: 1 while a plan from the queue runs.
         self._offset = 0
-        self._editors: dict[str, QtPlanWidget] = {}
+        self._editors: dict[str, QtPlanFormWidget] = {}
 
         self._table = QTableWidget(0, len(self._COLUMNS))
         self._table.setHorizontalHeaderLabels(self._COLUMNS)
@@ -211,7 +211,7 @@ class QtQueueEditor(QWidget):
         if item is not None and self._edit_problem(item) is None:
             self.edit(item)
 
-    def edit(self, item: QueueItem) -> QtPlanWidget:
+    def edit(self, item: QueueItem) -> QtPlanFormWidget:
         """Open ``item``'s plan form, filled in, to save back to the queue.
 
         Raises the form if it is already open.
@@ -234,7 +234,7 @@ class QtQueueEditor(QWidget):
                 self._re_client.item_update(replace(item, args=(), kwargs=kwargs))
 
             # No parent: a parented window is kept above the main window.
-            editor = QtPlanWidget(self._re_client, item.name, on_save=save)
+            editor = QtPlanFormWidget(self._re_client, item.name, on_save=save)
             editor.set_values(values)
             editor.setWindowTitle(f"Edit Queued Plan \u2014 {item.name}")
             editor.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
@@ -268,7 +268,7 @@ class QtQueuePage(QWidget):
     def __init__(self, re_client: RunEngineClient, parent: QWidget | None = None):
         super().__init__(parent)
         self._re_client = re_client
-        self._form: QtPlanWidget | None = None
+        self._form: QtPlanFormWidget | None = None
 
         self._plans = QComboBox()
         self._plans.setToolTip("The plan to fill in and add to the queue")
@@ -320,7 +320,7 @@ class QtQueuePage(QWidget):
             self._form.deleteLater()
             self._form = None
         if name is not None:
-            self._form = QtPlanWidget(self._re_client, name)
+            self._form = QtPlanFormWidget(self._re_client, name)
             self._left_layout.addWidget(self._form, stretch=1)
 
     def closeEvent(self, event):

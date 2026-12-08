@@ -14,7 +14,7 @@ from hextools.gui.__main__ import _plan_tabs  # noqa: E402
 from hextools.gui.misc.tabbed_detectors_widget import (  # noqa: E402
     QtTabbedDetectorsWidget,
 )
-from hextools.gui.plan_widget import QtPlanWidget  # noqa: E402
+from hextools.gui.plan_form_widget import QtPlanFormWidget  # noqa: E402
 from hextools.gui.run_engine_clients import InProcessRunEngineClient  # noqa: E402
 from hextools.gui.type_fields import CallbackField  # noqa: E402
 
@@ -60,9 +60,9 @@ def setup(RE, monkeypatch):
     detectors.close()
 
 
-def _form(tabs, index: int) -> QtPlanWidget:
+def _form(tabs, index: int) -> QtPlanFormWidget:
     widget = tabs.widget(index)
-    assert isinstance(widget, QtPlanWidget)
+    assert isinstance(widget, QtPlanFormWidget)
     return widget
 
 

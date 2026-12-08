@@ -11,8 +11,8 @@ from ophyd_async.sim import PatternGenerator, SimPointDetector  # noqa: E402
 from qtpy.QtCore import QCoreApplication, QEvent  # noqa: E402
 from qtpy.QtWidgets import QApplication, QMessageBox  # noqa: E402
 
+from hextools.gui.plan_form_widget import QtPlanFormWidget  # noqa: E402
 from hextools.gui.plan_status import QtPlanHistory  # noqa: E402
-from hextools.gui.plan_widget import QtPlanWidget  # noqa: E402
 from hextools.gui.queue_controls import QtQueueControls  # noqa: E402
 from hextools.gui.queue_editor import QtQueueEditor, QtQueuePage  # noqa: E402
 from hextools.gui.run_engine_clients import (  # noqa: E402
@@ -131,7 +131,7 @@ def test_autostart_checkbox_runs_added_plans(app, client, deferred):
 def test_plan_form_adds_to_the_queue_and_runs_now_only_when_it_is_idle(
     app, client, deferred
 ):
-    form = QtPlanWidget(client, "count")
+    form = QtPlanFormWidget(client, "count")
     try:
         form.set_values({"detectors": ["det"], "num": 4})
         form._queue_button.click()
@@ -151,7 +151,7 @@ def test_plan_form_adds_to_the_queue_and_runs_now_only_when_it_is_idle(
 
 
 def test_plan_form_shows_why_a_plan_was_not_queued(app, client):
-    form = QtPlanWidget(client, "count")
+    form = QtPlanFormWidget(client, "count")
     try:
         form.set_values({"detectors": [DeviceName("det")], "num": "lots"})
         form._queue_button.click()

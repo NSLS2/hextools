@@ -50,8 +50,8 @@ from hextools.gui._client_signals import (
 from hextools.gui._elided_label import ElidedLabel
 from hextools.gui.log_view import QtLogView, monospace_font, record_html
 from hextools.gui.plan_errors import show_plan_error
+from hextools.gui.plan_form_widget import QtPlanFormWidget
 from hextools.gui.plan_summary import QtPlanSummary
-from hextools.gui.plan_widget import QtPlanWidget
 from hextools.gui.run_engine_clients import (
     HistoryItem,
     PlanInfo,
@@ -685,7 +685,7 @@ class QtPlanHistory(QWidget):
         self._max_uids = max_uids
         self._items: list[HistoryItem] = []  # same order as table rows
         self._summaries: dict[str, QtPlanSummary] = {}
-        self._editors: dict[str, QtPlanWidget] = {}
+        self._editors: dict[str, QtPlanFormWidget] = {}
 
         self._table = QTableWidget(0, len(self._COLUMNS))
         self._table.setHorizontalHeaderLabels(self._COLUMNS)
@@ -809,7 +809,7 @@ class QtPlanHistory(QWidget):
         summary.activateWindow()
         return summary
 
-    def edit_and_rerun(self, item: HistoryItem) -> QtPlanWidget:
+    def edit_and_rerun(self, item: HistoryItem) -> QtPlanFormWidget:
         """Open ``item``'s plan form, filled in as it ran, or raise it if open.
 
         Raises
@@ -826,7 +826,7 @@ class QtPlanHistory(QWidget):
                 item.args, item.kwargs
             )
             # No parent: a parented window is kept above the main window.
-            editor = QtPlanWidget(self._re_client, item.name)
+            editor = QtPlanFormWidget(self._re_client, item.name)
             editor.set_values(values)
             editor.setWindowTitle(f"Edit and Re-run \u2014 {item.name}")
             editor.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)

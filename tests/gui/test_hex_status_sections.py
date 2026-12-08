@@ -38,7 +38,7 @@ from hextools.gui.hex_config import (  # noqa: E402
 )
 from hextools.gui.movable_control import QtMovableControl  # noqa: E402
 from hextools.gui.movable_group import QtMovableGroup  # noqa: E402
-from hextools.gui.plan_widget import QtPlanWidget  # noqa: E402
+from hextools.gui.plan_form_widget import QtPlanFormWidget  # noqa: E402
 from hextools.gui.run_engine_clients import InProcessRunEngineClient  # noqa: E402
 from hextools.gui.signal_status_group import QtBeamlineStatus  # noqa: E402
 from hextools.plans.photon_delivery import change_beam_mode, set_filters  # noqa: E402
@@ -258,13 +258,13 @@ def test_tomo_setup_view_controls_the_sample_tower_and_camera_rotations():
             "wide_fov_camera.rotation",
             "sample_tower.pitch",
         ]
-        assert tabs[0].findChildren(QtPlanWidget)
+        assert tabs[0].findChildren(QtPlanFormWidget)
         # Aligning is an Align button, not a plan form.
-        assert not tabs[2].findChildren(QtPlanWidget)
+        assert not tabs[2].findChildren(QtPlanFormWidget)
         form = view.alignment_form
         assert form is not None
         assert form.fields["camera"].hidden  # the shown camera
-        assert form.value() is None  # until an exposure is entered
+        assert form.arguments() is None  # until an exposure is entered
     finally:
         view.close()
         app.processEvents()

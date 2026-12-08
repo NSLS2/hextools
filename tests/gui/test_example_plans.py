@@ -11,7 +11,7 @@ from ophyd_async.sim import PatternGenerator, SimMotor, SimPointDetector  # noqa
 from qtpy.QtWidgets import QApplication  # noqa: E402
 
 import hextools.plans.examples as examples  # noqa: E402
-from hextools.gui.plan_widget import QtPlanWidget  # noqa: E402
+from hextools.gui.plan_form_widget import QtPlanFormWidget  # noqa: E402
 from hextools.gui.run_engine_clients import InProcessRunEngineClient  # noqa: E402
 
 _PLANS = [name for name in examples.__all__ if name.startswith("example_")]
@@ -35,7 +35,7 @@ def test_every_example_plan_gets_a_form_in_parameter_order(namespace, plan):
     client = InProcessRunEngineClient(namespace)
     entry = client.plan_catalog[plan]
     assert entry.gui_supported
-    widget = QtPlanWidget(client, plan)
+    widget = QtPlanFormWidget(client, plan)
     try:
         assert list(widget.fields) == [p.name for p in entry.parameters]
     finally:
@@ -46,7 +46,7 @@ def test_a_filled_nested_form_runs_the_plan(namespace, monkeypatch, caplog):
     ran: list[str] = []
     monkeypatch.setattr("hextools.gui._ipython.run_in_ipython", ran.append)
     client = InProcessRunEngineClient(namespace)
-    widget = QtPlanWidget(client, "example_deeply_nested")
+    widget = QtPlanFormWidget(client, "example_deeply_nested")
     try:
         spec = widget.fields["spec"]
         spec.fields["detectors"].set_value(["det"])
@@ -69,7 +69,7 @@ def test_a_filled_nested_form_runs_the_plan(namespace, monkeypatch, caplog):
 def test_a_tuple_of_records_runs_the_plan(namespace, monkeypatch, caplog):
     ran: list[str] = []
     monkeypatch.setattr("hextools.gui._ipython.run_in_ipython", ran.append)
-    widget = QtPlanWidget(InProcessRunEngineClient(namespace), "example_tuples")
+    widget = QtPlanFormWidget(InProcessRunEngineClient(namespace), "example_tuples")
     try:
         widget.fields["bounding_box"].set_value([{"x": 0, "y": 0}, {"x": 1, "y": 2}])
         widget.fields["waypoints"].set_value([(0.5, 0.5), (1.0, 1.5)])
