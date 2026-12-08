@@ -1,15 +1,16 @@
 """A view for tomography setup: centering the rotation axis and sample, alignment.
 
 Mirrors a standalone tomography setup tool using only existing widgets: live
-camera views, movable controls and plan buttons and forms that run through the
-RunEngine client, and a scan browser that reads the runs back from Tiled.
-Everything beamline-specific (cameras, rotation motor, shutters, centering and
-correction motors, plans, run specs and actions) is given at construction.
+camera views, and movable controls and plan buttons and forms that run through
+the RunEngine client. Everything beamline-specific (cameras, rotation motor,
+shutters, centering and correction motors, plans and the alignment sequence) is
+given at construction.
 """
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
 from typing import Any
 
 from qtpy import shiboken
@@ -23,33 +24,48 @@ from qtpy.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
-from tiled.structures.core import Spec
 
 from hextools.gui.device_progress_viewer import QtReWaitingHookMonitor
+from hextools.gui.job_form import QtJobForm
 from hextools.gui.misc.tabbed_detectors_widget import QtTabbedDetectorsWidget
 from hextools.gui.movable_control import QtMovableControl
 from hextools.gui.movable_group import QtMovableGroup
 from hextools.gui.plan_widget import QtPlanWidget
 from hextools.gui.run_engine_clients import RunEngineClient
-from hextools.gui.scan_browser import QtScanBrowser, ScanAction, ScanCallback
 from hextools.gui.shutter_status import QtShutterStatus, ShutterPlanBuilder
 
 #: Rotation angles with a "Move to" button, in degrees.
 ROTATION_ANGLES = (0.0, 90.0, 180.0, 270.0, 360.0)
 
-#: An action offered on runs with its spec: a :class:`ScanAction`, or
-#: ``(spec, label, callback)`` for one that shows everything logged.
-RunAction = ScanAction | tuple[Spec, str, ScanCallback]
+
+@dataclass(eq=False)
+class AxisAligner:
+    """How the "Align Axis" tab scans a sphere and aligns the rotation axis.
+
+    The tab shows a :class:`QtJobForm` for the fields of dataclass
+    ``parameters``, but ``camera_field``, which is given the name of the camera
+    whose tab is shown. Its Align button calls ``align`` with the parameters in
+    a background thread, while the log below the form shows what is logged to
+    ``logger`` (default: everything). Then ``on_exit``, if given, is called on
+    the GUI thread with what ``align`` returned, e.g. to show the results.
+    """
+
+    parameters: type
+    align: Callable[[Any], Any]
+    logger: str | None = None
+    on_exit: Callable[[Any], Any] | None = None
+    #: Field of ``parameters`` that is given the shown camera; None for none.
+    camera_field: str | None = "camera"
 
 
 class QtTomoSetupView(QWidget):
     """Live cameras beside the controls that center the rotation axis and sample.
 
-    The cameras fill the left, above a scan browser that reads back the runs
-    the scans write. The right column holds the rotation stage with a button
-    per angle, and tabs for centering the rotation axis, centering the sample,
-    and aligning the axis, each with its motors and plan. Progress bars of the
-    moves and scans run along the bottom, beside the shutters. Every move and
+    The cameras fill the left. The right column holds the rotation stage with
+    a button per angle, beside the shutters, and tabs for centering the
+    rotation axis, centering the sample, and aligning the axis, each with its
+    motors and plan or Align button. Progress bars of the moves and scans run
+    along the bottom. Every move and
     scan goes through ``re_client``; by default the moves set the motors
     directly rather than running plans (see ``direct``).
 
@@ -85,18 +101,9 @@ class QtTomoSetupView(QWidget):
         Plan that takes the images at 0 and 180 degrees, shown as a form.
     axis_centering_values : Mapping[str, Any], optional
         Values to fill ``axis_centering_plan``'s form with.
-    alignment_plan : str, optional
-        Plan that scans a dense sphere over a full rotation, shown as a form.
-    alignment_values : Mapping[str, Any], optional
-        Values to fill ``alignment_plan``'s form with.
-    tiled_client : tiled client, optional
-        Catalog the scans' runs are read back from.
-    run_specs : Sequence[Spec], optional
-        Specs of the runs the scan browser finds; it is shown only with some
-        and a ``tiled_client``.
-    run_actions : Sequence[RunAction], optional
-        Actions offered on runs with their spec, as :class:`ScanAction` or
-        ``(spec, label, callback)``; callbacks get the run's uid.
+    aligner : AxisAligner, optional
+        Scans a dense sphere with the shown camera and finds, and optionally
+        corrects, the rotation axis roll and tilt, from an Align button.
     move_plan, tweak_plan : str, optional
         Absolute and relative move plans, called as ``plan(device, value)``,
         used without ``direct``.
@@ -123,11 +130,7 @@ class QtTomoSetupView(QWidget):
         alignment_motors: Mapping[str, str] | None = None,
         axis_centering_plan: str | None = None,
         axis_centering_values: Mapping[str, Any] | None = None,
-        alignment_plan: str | None = None,
-        alignment_values: Mapping[str, Any] | None = None,
-        tiled_client: Any = None,
-        run_specs: Sequence[Spec] = (),
-        run_actions: Sequence[RunAction] = (),
+        aligner: AxisAligner | None = None,
         move_plan: str = "mv",
         tweak_plan: str = "mvr",
         direct: bool = True,
@@ -140,7 +143,7 @@ class QtTomoSetupView(QWidget):
         self._tweak_plan = tweak_plan
         self._direct = direct
 
-        # Left: the cameras, above the runs read back from Tiled.
+        # Left: the cameras.
         self.cameras = QtTabbedDetectorsWidget(re_client)
         for name, prefix in cameras.items():
             self.cameras.add_detector(
@@ -150,22 +153,18 @@ class QtTomoSetupView(QWidget):
                 preserve_aspect_ratio=True,
                 image_signal=camera_image_signal,
             )
-        left = QSplitter(Qt.Orientation.Vertical)
-        left.addWidget(self.cameras)
-        self.scan_browser: QtScanBrowser | None = None
-        if tiled_client is not None and run_specs:
-            self.scan_browser = QtScanBrowser(tiled_client, list(run_specs), re_client)
-            for action in run_actions:
-                if not isinstance(action, ScanAction):
-                    action = ScanAction(*action)
-                self.scan_browser.add_action(action)
-            left.addWidget(self.scan_browser)
 
-        # Right: the rotation stage, and a tab per step.
+        # Right: the rotation stage beside the shutters, and a tab per step.
         right = QWidget()
         column = QVBoxLayout(right)
         column.setContentsMargins(0, 0, 0, 0)
-        column.addWidget(self._rotation_box(rotation_angles))
+        top = QHBoxLayout()
+        top.addWidget(self._rotation_box(rotation_angles), stretch=1)
+        if shutters and shutter_plan is not None:
+            top.addWidget(QtShutterStatus(re_client, shutters, shutter_plan))
+        column.addLayout(top)
+        #: The alignment parameters, Align button and log; None without an aligner.
+        self.alignment_form = self._alignment_form(aligner)
         self.tabs = QTabWidget()
         self.tabs.addTab(
             self._tab(
@@ -183,29 +182,22 @@ class QtTomoSetupView(QWidget):
         self.tabs.addTab(
             self._tab(
                 self._motors_box("Roll and Tilt Correction", alignment_motors),
-                self._plan_form("Alignment Scan", alignment_plan, alignment_values),
+                self.alignment_form,
             ),
             "Align Axis",
         )
         column.addWidget(self.tabs, stretch=1)
 
         splitter = QSplitter(Qt.Orientation.Horizontal)
-        splitter.addWidget(left)
+        splitter.addWidget(self.cameras)
         splitter.addWidget(right)
         # Proportions, not pixels: QSplitter scales them to its width.
         splitter.setSizes([700, 300])
-        if self.scan_browser is not None:
-            left.setSizes([750, 250])
-
-        # Bottom: progress of the moves and scans, beside the shutters.
-        bottom = QHBoxLayout()
-        bottom.addWidget(QtReWaitingHookMonitor(re_client), stretch=1)
-        if shutters and shutter_plan is not None:
-            bottom.addWidget(QtShutterStatus(re_client, shutters, shutter_plan))
 
         vbox = QVBoxLayout(self)
         vbox.addWidget(splitter, stretch=1)
-        vbox.addLayout(bottom)
+        # Bottom: progress of the moves and scans.
+        vbox.addWidget(QtReWaitingHookMonitor(re_client))
 
     def closeEvent(self, event):
         # Children get no closeEvent of their own when a window is deleted on
@@ -225,13 +217,14 @@ class QtTomoSetupView(QWidget):
 
     @staticmethod
     def _tab(*parts: QWidget | None) -> QWidget:
-        """Return a tab stacking ``parts``; a plan form there takes spare height."""
+        """Return a tab stacking ``parts``; a plan or job form takes spare height."""
         tab = QWidget()
         layout = QVBoxLayout(tab)
         shown = [part for part in parts if part is not None]
-        for part in shown:
-            layout.addWidget(part, stretch=int(isinstance(part, QtPlanWidget)))
-        if not any(isinstance(part, QtPlanWidget) for part in shown):
+        growing = [isinstance(part, QtPlanWidget | QtJobForm) for part in shown]
+        for part, grows in zip(shown, growing, strict=True):
+            layout.addWidget(part, stretch=int(grows))
+        if not any(growing):
             layout.addStretch(1)
         return tab
 
@@ -283,6 +276,37 @@ class QtTomoSetupView(QWidget):
             )
         )
         return box
+
+    def _alignment_form(self, aligner: AxisAligner | None) -> QtJobForm | None:
+        """Return the form of the alignment parameters, its Align button and log."""
+        if aligner is None:
+            return None
+        callbacks = {}
+        if aligner.camera_field is not None:
+            callbacks[aligner.camera_field] = self.shown_camera
+        return QtJobForm(
+            self._re_client,
+            aligner.parameters,
+            aligner.align,
+            title="Alignment",
+            button_text="Align",
+            logger=aligner.logger,
+            on_exit=aligner.on_exit,
+            value_callbacks=callbacks,
+        )
+
+    def shown_camera(self) -> str:
+        """Return the name of the camera whose tab is shown.
+
+        Raises
+        ------
+        ValueError
+            If none is, or a tab of several cameras is.
+        """
+        cameras = self.cameras.selected_detectors()
+        if len(cameras) != 1:
+            raise ValueError("show a single camera's tab to use it")
+        return cameras[0]
 
     def _plan_form(
         self, title: str, plan: str | None, values: Mapping[str, Any] | None

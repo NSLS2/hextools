@@ -1,9 +1,10 @@
 """Tomography alignment tools for HEX beamline."""
 
 import logging
+from collections.abc import Callable
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import cast
+from typing import Any, cast
 
 import algotom.util.calibration as calib
 import matplotlib.pyplot as plt
@@ -349,6 +350,11 @@ class AlignmentResult:
     #: ``(major_axis, minor_axis, xc, yc)`` for an ellipse fit,
     #: ``(slope, intercept)`` for linear.
     fit: tuple[float, ...]
+
+    @property
+    def max_y_difference(self) -> float:
+        """Range of the sphere centers' heights, in pixels; 0 when fully aligned."""
+        return float(np.max(self.y_centers) - np.min(self.y_centers))
 
 
 def ellipse_fit(
@@ -799,6 +805,118 @@ def check_alignment_from_run(
         ratio=ratio,
         show_plots=show_plots,
     )
+
+
+#: Maximum y-difference, in pixels, above which :func:`align_rotation_axis`
+#: corrects the roll and tilt.
+ALIGNMENT_GAP_THRESHOLD = 0.8
+
+
+def _no_position(name: str) -> float:
+    raise ValueError(f"Can't read {name}: no get_position given.")
+
+
+def _no_move(name: str, value: float) -> None:
+    raise ValueError(f"Can't move {name}: no move given.")
+
+
+def align_rotation_axis(
+    scan: Callable[[], str],
+    check: Callable[[str], AlignmentResult],
+    *,
+    auto_adjust: bool = False,
+    get_position: Callable[[str], float] | None = None,
+    move: Callable[[str, float], Any] | None = None,
+    camera_rotation: str = "",
+    pitch: str = "",
+    pitch_sign: int = 1,
+    gap_threshold: float = ALIGNMENT_GAP_THRESHOLD,
+    on_result: Callable[[AlignmentResult, str], Any] | None = None,
+) -> list[AlignmentResult]:
+    """Scan a dense sphere and find the rotation axis roll and tilt; maybe correct them.
+
+    With ``auto_adjust``, if the sphere centers' heights differ by more than
+    ``gap_threshold`` pixels, the roll is corrected by rotating the camera
+    (``camera_rotation - roll``) and the tilt by the sample stage pitch
+    (``pitch + pitch_sign * tilt``), then a second scan checks the result.
+
+    Parameters
+    ----------
+    scan : callable
+        Takes an alignment scan; returns the uid of its run.
+    check : callable
+        Finds the roll and tilt from a run's uid, e.g. with
+        :func:`check_alignment_from_run`.
+    auto_adjust : bool, optional
+        Correct the roll and tilt, and check again.
+    get_position, move : callable, optional
+        Read and move (waiting until done) the motor ``camera_rotation`` or
+        ``pitch`` names. Needed for ``auto_adjust``.
+    camera_rotation, pitch : str
+        Names of the camera's rotation and of the sample stage pitch motors.
+    pitch_sign : int, optional
+        Sign of the pitch correction for this camera: whether it sees the
+        sample from upstream or downstream.
+    gap_threshold : float, optional
+        Maximum y-difference, in pixels, accepted without correcting.
+    on_result : callable, optional
+        Called with each result as soon as it is found, and what it is of:
+        ``"Alignment Scan"`` or ``"After Correction"``; e.g. to show it while
+        the correction goes on.
+
+    Returns
+    -------
+    list[AlignmentResult]
+        The first scan's result, and with a correction, the check scan's.
+    """
+    if auto_adjust and (get_position is None or move is None):
+        raise ValueError("Auto adjust needs get_position and move.")
+    # Stand-ins that raise; never called without auto_adjust.
+    get_position = get_position or _no_position
+    move = move or _no_move
+    logger.info("Alignment scan")
+    result = check(scan())
+    if on_result is not None:
+        on_result(result, "Alignment Scan")
+    results = [result]
+    gap = result.max_y_difference
+    logger.info(
+        "Roll %.4f deg, tilt %.4f deg, maximum y-difference %.2f px",
+        result.roll_angle,
+        result.tilt_angle,
+        gap,
+    )
+    if not auto_adjust:
+        return results
+    if gap <= gap_threshold:
+        logger.info("Y-difference within %g px: no correction needed", gap_threshold)
+        return results
+    logger.info("Y-difference above %g px: correcting", gap_threshold)
+    current_rotation = float(get_position(camera_rotation))
+    new_rotation = current_rotation - result.roll_angle
+    logger.info(
+        "Camera rotation %s: %.4f -> %.4f",
+        camera_rotation,
+        current_rotation,
+        new_rotation,
+    )
+    move(camera_rotation, new_rotation)
+    current_pitch = float(get_position(pitch))
+    new_pitch = current_pitch + pitch_sign * result.tilt_angle
+    logger.info("Pitch %s: %.4f -> %.4f", pitch, current_pitch, new_pitch)
+    move(pitch, new_pitch)
+    logger.info("Correction done; scanning again to check")
+    check_result = check(scan())
+    if on_result is not None:
+        on_result(check_result, "After Correction")
+    results.append(check_result)
+    logger.info(
+        "After correction: roll %.4f deg, tilt %.4f deg, maximum y-difference %.2f px",
+        check_result.roll_angle,
+        check_result.tilt_angle,
+        check_result.max_y_difference,
+    )
+    return results
 
 
 def tomo_alignment_scan(

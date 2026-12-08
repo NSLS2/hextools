@@ -23,6 +23,9 @@ from pytest_mock import MockerFixture
 
 from hextools.devices.motors import RotationMotor
 from hextools.plans.tomography.alignment import (
+    AlignmentResult,
+    TomoAlignMethod,
+    align_rotation_axis,
     ensure_run_is_valid,
     fit_points_to_ellipse,
     flatfield_from_projections,
@@ -509,3 +512,63 @@ def test_flatfield_from_projections_removes_the_sphere():
     # The sphere is gone everywhere, and the noise is well below one image's.
     assert np.abs(flat - beam).max() < 300
     assert np.std(flat - beam) < 40
+
+
+def _result(roll: float, tilt: float, gap: float) -> AlignmentResult:
+    x = np.linspace(0.0, 100.0, 37)
+    return AlignmentResult(
+        "cam",
+        roll,
+        tilt,
+        TomoAlignMethod.ELLIPSE,
+        x,
+        np.linspace(0.0, gap, 37),
+        np.zeros((2, 2)),
+        (1.0,),
+    )
+
+
+@pytest.mark.parametrize("pitch_sign", [1, -1])
+def test_auto_adjust_corrects_the_roll_and_tilt_then_checks(pitch_sign):
+    positions = {"cam_rot": 10.0, "pitch": 1.0}
+    found = iter([_result(0.3, 0.5, 4.0), _result(0.0, 0.0, 0.1)])
+    scans: list[str] = []
+
+    shown: list[tuple[str, dict[str, float]]] = []
+
+    def move(name: str, value: float) -> None:
+        positions[name] = value
+
+    results = align_rotation_axis(
+        lambda: scans.append("uid") or "uid",
+        lambda uid: next(found),
+        on_result=lambda result, title: shown.append((title, dict(positions))),
+        auto_adjust=True,
+        get_position=positions.__getitem__,
+        move=move,
+        camera_rotation="cam_rot",
+        pitch="pitch",
+        pitch_sign=pitch_sign,
+    )
+    assert len(results) == 2 and len(scans) == 2
+    # The first result is reported before anything moves.
+    assert shown[0] == ("Alignment Scan", {"cam_rot": 10.0, "pitch": 1.0})
+    assert [title for title, _ in shown] == ["Alignment Scan", "After Correction"]
+    assert positions["cam_rot"] == pytest.approx(10.0 - 0.3)
+    assert positions["pitch"] == pytest.approx(1.0 + pitch_sign * 0.5)
+
+
+@pytest.mark.parametrize("auto_adjust, gap", [(False, 4.0), (True, 0.5)])
+def test_alignment_is_left_alone_unless_adjusting_a_large_gap(auto_adjust, gap):
+    def move(name: str, value: float) -> None:
+        raise AssertionError("moved")
+
+    results = align_rotation_axis(
+        lambda: "uid",
+        lambda uid: _result(0.3, 0.5, gap),
+        auto_adjust=auto_adjust,
+        get_position=lambda name: 0.0,
+        move=move,
+    )
+    assert len(results) == 1
+    assert results[0].max_y_difference == pytest.approx(gap)

@@ -23,7 +23,6 @@ running, and **Add to Queue** adds it to the client's plan queue.
 
 from __future__ import annotations
 
-import inspect
 from collections.abc import Callable, Mapping
 from typing import Any
 
@@ -39,7 +38,6 @@ from qtpy.QtWidgets import (
     QWidget,
 )
 
-from hextools.catalog.generate import hint_mismatch
 from hextools.catalog.model import NO_DEFAULT, Parameter, PlanDescription
 from hextools.gui._client_signals import QtCatalog, QtQueueStatus
 from hextools.gui.plan_errors import show_plan_error
@@ -59,6 +57,7 @@ from hextools.gui.type_fields import (
     DeviceField,
     TypeField,
     build_field,
+    check_value_callbacks,
     field_form,
 )
 
@@ -86,38 +85,12 @@ def _check_value_callbacks(
     TypeError
         If a callback's return type hint doesn't fit its parameter's type.
     """
-    params = {p.name: p for p in plan.parameters}
-    for name, callback in callbacks.items():
-        param = params.get(name)
-        if param is None or param.kind in ("var_positional", "var_keyword"):
-            raise ValueError(f"Plan {plan.name!r} has no parameter {name!r} to set")
-        if not callable(callback):
-            raise TypeError(f"The value callback for {name!r} is not callable")
-        hint = _return_hint(callback, name)
-        if hint is inspect.Signature.empty:
-            continue
-        reason = hint_mismatch(hint, param.type)
-        if reason is not None:
-            raise TypeError(
-                f"The value callback for {name!r} returns {_hint_name(hint)}, "
-                f"which may not fit the parameter: {reason}"
-            )
-
-
-def _return_hint(callback: Callable[[], Any], name: str) -> Any:
-    try:
-        signature = inspect.signature(callback, eval_str=True)
-    except (TypeError, ValueError):
-        return inspect.Signature.empty  # e.g. a builtin with no signature
-    except NameError as error:
-        raise TypeError(
-            f"The value callback for {name!r} has hints that can't be resolved: {error}"
-        ) from None
-    return signature.return_annotation
-
-
-def _hint_name(hint: Any) -> str:
-    return getattr(hint, "__name__", None) or repr(hint).replace("typing.", "")
+    types = {
+        p.name: p.type
+        for p in plan.parameters
+        if p.kind not in ("var_positional", "var_keyword")
+    }
+    check_value_callbacks(types, callbacks, f"Plan {plan.name!r}")
 
 
 class _VerticalScrollArea(QScrollArea):
@@ -229,11 +202,14 @@ class QtPlanWidget(QWidget):
         # Inputs scroll instead of growing the window; the button and status stay
         # visible.
         fields = QWidget()
+        fields.setObjectName("TypeFieldContainer")
         fields_layout = QVBoxLayout(fields)
         fields_layout.setContentsMargins(0, 0, 0, 0)
         self._build_fields(fields_layout)
         fields_layout.addStretch()
         scroll = _VerticalScrollArea()
+        # Transparent, with its viewport, so the fields take the box's colour.
+        scroll.setObjectName("TypeFieldScroll")
         scroll.setWidget(fields)
         vbox.addWidget(scroll, stretch=1)
 

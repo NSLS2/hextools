@@ -53,6 +53,7 @@ class KinetixDetectorMock(ShutterSlitAwareDetectorMock[KinetixDetector]):
         self._renderer = AlignmentBallRenderer()
         self._positions: dict[str, Position] = dict.fromkeys(_GEOMETRY, 0.0)
         self._origins: dict[str, float] = dict.fromkeys(_GEOMETRY, 0.0)
+        self._pitch_sign = 1
 
     def attach_motors(
         self,
@@ -66,6 +67,7 @@ class KinetixDetectorMock(ShutterSlitAwareDetectorMock[KinetixDetector]):
         camera_rotation: Position | None = None,
         rotation: Position | None = None,
         pixel_size: float | None = None,
+        pitch_sign: int | None = None,
         origins: Mapping[str, float] | None = None,
     ) -> None:
         """Place the ball from these motors, signals or fixed positions.
@@ -75,8 +77,11 @@ class KinetixDetectorMock(ShutterSlitAwareDetectorMock[KinetixDetector]):
         ``x``, ``y`` and ``z`` (mm) on the rotation stage, ``axis_x`` (mm) below
         it, the ``rotation`` (degrees) itself, and the axis ``pitch`` and
         ``roll`` (degrees). ``camera_rotation`` (degrees) turns the image, so
-        the axis appears at ``roll - camera_rotation``. ``pixel_size`` is the
-        detector pixel size at the sample, in µm.
+        the axis appears at ``roll + camera_rotation``. The camera sees a pitch
+        ``p`` as an axis tilt of ``-pitch_sign * p``: ``pitch_sign`` is the
+        sign of the pitch correction of the tilt it sees, which depends on which
+        way it looks. ``pixel_size`` is the detector pixel size at the sample,
+        in µm.
 
         ``origins`` are, by those names, the readings at which the ball (before
         its :attr:`ball_offset`) is on the beam center, the axis upright and the
@@ -96,6 +101,8 @@ class KinetixDetectorMock(ShutterSlitAwareDetectorMock[KinetixDetector]):
         self._positions.update({k: v for k, v in given.items() if v is not None})
         if pixel_size is not None:
             self.pixel_size = pixel_size
+        if pitch_sign is not None:
+            self._pitch_sign = pitch_sign
         if origins is not None:
             _check_geometry_names(origins)
             self._origins.update(origins)
@@ -133,8 +140,8 @@ class KinetixDetectorMock(ShutterSlitAwareDetectorMock[KinetixDetector]):
         kwargs = {
             "x": positions["x"] + offset_x,
             "y": positions["y"],
-            "pitch": positions["pitch"],
-            "roll": positions["roll"] - positions["camera_rotation"],
+            "pitch": -self._pitch_sign * positions["pitch"],
+            "roll": positions["roll"] + positions["camera_rotation"],
             "rotation": positions["rotation"],
             "pixel_size": self.pixel_size,
             "shutter_open": await self.shutters_open(),

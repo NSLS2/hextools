@@ -244,6 +244,8 @@ class QtTabbedDetectorsWidget(QTabWidget):
 
     @Slot(str, object)
     def _on_frame(self, name: str, frame: np.ndarray) -> None:
+        if frame.size == 0:
+            return  # No image yet, e.g. a mock camera's before its first frame.
         for viewer in self._viewers_by_name.get(name, []):
             viewer.push_frame(frame)
 

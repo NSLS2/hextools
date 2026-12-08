@@ -1,3 +1,4 @@
+import dataclasses
 import json
 from pathlib import Path
 from typing import Annotated
@@ -11,6 +12,7 @@ from hextools.catalog import (
     DeviceRegistry,
     Excluding,
     Including,
+    Inline,
     PlanCatalog,
     hint_mismatch,
     plan_catalog,
@@ -154,3 +156,30 @@ def test_including_takes_device_names_too():
     assert Including("slit2", FineSlit).items == ("slit2", FineSlit)
     with pytest.raises(TypeError):
         Including(1)  # type: ignore[arg-type]
+
+
+@dataclasses.dataclass
+class _Crop:
+    top: int = 0
+    left: int = 0
+
+
+def _crop_plan(crop: Annotated[_Crop, Inline()] = _Crop()):  # noqa: B008
+    yield from bps.null()
+
+
+def test_inline_marks_a_record_to_show_on_one_line():
+    jsonschema = pytest.importorskip("jsonschema")
+    schema = json.loads(
+        (
+            Path(__file__).parents[2]
+            / "docs/_static/schemas/plan_device_catalog.schema.json"
+        ).read_text()
+    )
+    assert type_expr(Annotated[_Crop, Inline()])["inline"] is True
+    assert "inline" not in type_expr(_Crop)
+    document = plan_catalog({"crop_plan": _crop_plan})
+    errors = list(jsonschema.Draft202012Validator(schema).iter_errors(document))
+    assert not errors, [e.message for e in errors[:3]]
+    with pytest.raises(TypeError, match="only for dataclasses"):
+        type_expr(Annotated[int, Inline()])

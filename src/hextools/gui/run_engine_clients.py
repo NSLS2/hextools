@@ -655,6 +655,22 @@ class RunEngineClient(ABC):
         """
 
     @abstractmethod
+    def get_value(self, name: str) -> Future[Any]:
+        """Start reading device or signal ``name``'s value once, bypassing the RE.
+
+        Returns
+        -------
+        Future[Any]
+            The value of ``name``'s own reading (e.g. a motor's readback); its
+            exception is the read's error.
+
+        Raises
+        ------
+        KeyError
+            If there is no readable device or signal called ``name``.
+        """
+
+    @abstractmethod
     def set_value(self, name: str, value: Any, wait: bool = True) -> Future[None]:
         """Start setting device or signal ``name`` to ``value``, bypassing the RE.
 
@@ -730,11 +746,11 @@ class RunEngineClient(ABC):
         """
 
     @abstractmethod
-    def execute_plan(self, name: str, *args: Any, **kwargs: Any) -> None:
+    def execute_plan(self, name: str, *args: Any, **kwargs: Any) -> tuple[str, ...]:
         """Run the plan called ``name`` with the given arguments.
 
         Pass devices as :class:`DeviceName`; other arguments must be enums,
-        bools, ints, floats, or strings.
+        bools, ints, floats, or strings. Return the uids of the runs it wrote.
 
         Raises
         ------
@@ -1300,6 +1316,22 @@ class InProcessRunEngineClient(RunEngineClient):
 
         return asyncio.run_coroutine_threadsafe(fetch(), self._re.loop)
 
+    def get_value(self, name: str) -> Future[Any]:
+        obj = self._device(name)
+        if not callable(getattr(obj, "read", None)):
+            raise KeyError(f"{name!r} is not readable")
+
+        async def read() -> Any:
+            reading = obj.read()
+            if inspect.isawaitable(reading):
+                reading = await reading
+            key = _reading_key(obj, reading)
+            if key is None:
+                raise ValueError(f"{name!r} has no reading")
+            return reading[key]["value"]
+
+        return asyncio.run_coroutine_threadsafe(read(), self._re.loop)
+
     def set_value(self, name: str, value: Any, wait: bool = True) -> Future[None]:
         obj = self._device(name)
         if not isinstance(obj, Movable):
@@ -1365,16 +1397,20 @@ class InProcessRunEngineClient(RunEngineClient):
         params += [f"{check_plan_name(k)}={serialize(v)}" for k, v in kwargs.items()]
         return f"RE({check_plan_name(name)}({', '.join(params)}))"
 
-    def execute_plan(self, name: str, *args: Any, **kwargs: Any) -> None:
+    def execute_plan(self, name: str, *args: Any, **kwargs: Any) -> tuple[str, ...]:
         if self._queue_status.running:
             raise PlanFailedError(
                 "The queue is running: add the plan to the queue, or stop the "
                 "queue first."
             )
+        uids: list[str] = []
+        token = self._re.subscribe(lambda _name, doc: uids.append(doc["uid"]), "start")
         try:
             self._run_plan(name, *args, **kwargs)
         finally:
+            self._re.unsubscribe(token)
             self._autostart_push()
+        return tuple(uids)
 
     def _run_plan(self, name: str, *args: Any, **kwargs: Any) -> None:
         try:

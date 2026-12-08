@@ -8,7 +8,7 @@ from datetime import datetime
 
 from qtpy.QtCore import Slot
 from qtpy.QtGui import QFont, QFontDatabase
-from qtpy.QtWidgets import QPlainTextEdit, QVBoxLayout, QWidget
+from qtpy.QtWidgets import QGroupBox, QPlainTextEdit, QVBoxLayout, QWidget
 
 from hextools.gui.log_watcher import LogWatcher, level_color
 
@@ -26,7 +26,8 @@ def record_html(
     return (
         f"[{datetime.fromtimestamp(created):{datefmt}}] "
         f'<span style="color:{color}">{html.escape(levelname)}</span>: '
-        f"{html.escape(message)}"
+        # Keep a multi-line message's (e.g. a traceback's) lines and indents.
+        + html.escape(message).replace("\n", "<br>").replace("  ", "&nbsp; ")
     )
 
 
@@ -51,6 +52,8 @@ class QtLogView(QWidget):
         Format of each line's timestamp.
     max_lines : int, optional
         Oldest lines are dropped beyond this many.
+    title : str, optional
+        Shown above the log, in a box around it.
     """
 
     def __init__(
@@ -62,6 +65,7 @@ class QtLogView(QWidget):
         watch: bool = True,
         datefmt: str = "%Y-%m-%d %H:%M:%S",
         max_lines: int = 20000,
+        title: str | None = None,
     ):
         super().__init__(parent)
         self.logger = logger
@@ -72,10 +76,24 @@ class QtLogView(QWidget):
         self._log.setMaximumBlockCount(max_lines)
         vbox = QVBoxLayout(self)
         vbox.setContentsMargins(0, 0, 0, 0)
-        vbox.addWidget(self._log)
+        self._box: QGroupBox | None = None
+        if title is not None:
+            self._box = QGroupBox(title)
+            QVBoxLayout(self._box).addWidget(self._log)
+            vbox.addWidget(self._box)
+        else:
+            vbox.addWidget(self._log)
         if watch:
             self._watcher = LogWatcher(logger, level, self)
             self._watcher.record.connect(self.add_record)
+
+    def title(self) -> str | None:
+        """Return the title shown above the log, if any."""
+        return self._box.title() if self._box is not None else None
+
+    def clear(self) -> None:
+        """Remove every line shown."""
+        self._log.clear()
 
     def text(self) -> str:
         """Return every line shown, as plain text."""

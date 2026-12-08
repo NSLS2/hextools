@@ -28,6 +28,7 @@ from __future__ import annotations
 import dataclasses
 import enum
 import html
+import inspect
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
@@ -47,7 +48,7 @@ from qtpy.QtWidgets import (
     QWidget,
 )
 
-from hextools.catalog.generate import qualified_name
+from hextools.catalog.generate import hint_mismatch, qualified_name
 from hextools.catalog.model import NO_DEFAULT, TypeExpr, type_mismatch
 from hextools.gui.run_engine_clients import DeviceName, RecordValue, RunEngineClient
 
@@ -579,6 +580,17 @@ class DeviceField(ComboField):
 # -- Lists, tuples and mappings ------------------------------------------------------
 
 
+def _container() -> QWidget:
+    """Return a plain widget to lay fields out in, in its box's colour.
+
+    The theme paints plain widgets the window colour; it leaves these
+    transparent, by name.
+    """
+    widget = QWidget()
+    widget.setObjectName("TypeFieldContainer")
+    return widget
+
+
 class _Rows(QWidget):
     """Growable rows, each holding a widget, with ``+`` and ``-`` buttons.
 
@@ -605,7 +617,7 @@ class _Rows(QWidget):
 
     def add_row(self) -> QWidget:
         row = self._make_row()
-        container = QWidget()
+        container = _container()
         hbox = QHBoxLayout(container)
         hbox.setContentsMargins(0, 0, 0, 0)
         hbox.setSpacing(4)
@@ -837,7 +849,7 @@ class MappingField(TypeField):
         layout.addWidget(self.rows)
 
     def _new_entry(self) -> QWidget:
-        entry = QWidget()
+        entry = _container()
         hbox = QHBoxLayout(entry)
         hbox.setContentsMargins(0, 0, 0, 0)
         key = QLineEdit()
@@ -925,7 +937,39 @@ class RecordField(TypeField):
         self.bar.setFrameShape(QFrame.Shape.VLine)
         self.bar.setFixedWidth(2)
         layout.addWidget(self.bar)
-        layout.addWidget(field_form(self.fields, _descriptions(expr), nested=True), 1)
+        self._layout = layout
+        self._form = field_form(self.fields, _descriptions(expr), nested=True)
+        layout.addWidget(self._form, 1)
+
+    def set_inline(self) -> None:
+        """Lay the fields out on one line, each after its label, not as a form.
+
+        For a record of a few short fields, e.g. a crop's four edges; a record
+        type with ``inline`` (from ``Annotated[..., Inline()]``) is built so.
+        Call it before the field is put in a form, as it then takes one row.
+        """
+        descriptions = _descriptions(self.expr)
+        row = _container()
+        line = QHBoxLayout(row)
+        line.setContentsMargins(0, 0, 0, 0)
+        line.setSpacing(6)
+        for name, field in self.fields.items():
+            if field.hidden:
+                continue
+            label = QLabel(f"{field_label(name)}:")
+            tooltip = field_tooltip(descriptions.get(name))
+            if tooltip:
+                label.setToolTip(tooltip)
+                field.setToolTip(tooltip)
+            line.addWidget(label)
+            line.addWidget(field, 1)  # Moves it out of the form.
+        self._layout.replaceWidget(self._form, row)
+        # Only its labels are left; owned by Python, it's deleted when dropped.
+        self._form.hide()
+        self._form.setParent(None)  # type: ignore[call-overload]
+        self._form = row
+        self.bar.hide()
+        self.wide = False
 
     @classmethod
     def build(
@@ -945,7 +989,10 @@ class RecordField(TypeField):
                     return None
                 continue  # Left to the record's default.
             fields[f["name"]] = field
-        return cls(expr, fields, required)
+        record = cls(expr, fields, required)
+        if expr.get("inline"):
+            record.set_inline()
+        return record
 
     def refresh(self) -> None:
         for field in self.fields.values():
@@ -1160,6 +1207,57 @@ class CallbackField(TypeField):
         """Ignore ``value``: the callback provides it."""
 
 
+def check_value_callbacks(
+    types: Mapping[str, TypeExpr],
+    callbacks: Mapping[str, Callable[[], Any]],
+    owner: str,
+) -> None:
+    """Check each callback is for one of ``types``, and its return hint fits it.
+
+    For the ``value_callbacks`` of a form whose fields have ``types``, by name;
+    ``owner`` names the form's subject in errors, e.g. ``"Plan 'count'"``.
+
+    Raises
+    ------
+    ValueError
+        If a callback is for no field.
+    TypeError
+        If a callback isn't callable, or its return type hint doesn't fit its
+        field's type.
+    """
+    for name, callback in callbacks.items():
+        expr = types.get(name)
+        if expr is None:
+            raise ValueError(f"{owner} has no parameter {name!r} to set")
+        if not callable(callback):
+            raise TypeError(f"The value callback for {name!r} is not callable")
+        hint = _return_hint(callback, name)
+        if hint is inspect.Signature.empty:
+            continue
+        reason = hint_mismatch(hint, expr)
+        if reason is not None:
+            raise TypeError(
+                f"The value callback for {name!r} returns {_hint_name(hint)}, "
+                f"which may not fit the parameter: {reason}"
+            )
+
+
+def _return_hint(callback: Callable[[], Any], name: str) -> Any:
+    try:
+        signature = inspect.signature(callback, eval_str=True)
+    except (TypeError, ValueError):
+        return inspect.Signature.empty  # e.g. a builtin with no signature
+    except NameError as error:
+        raise TypeError(
+            f"The value callback for {name!r} has hints that can't be resolved: {error}"
+        ) from None
+    return signature.return_annotation
+
+
+def _hint_name(hint: Any) -> str:
+    return getattr(hint, "__name__", None) or repr(hint).replace("typing.", "")
+
+
 def form_value_of(value: Any, re_client: RunEngineClient) -> Any:
     """Return a Python value as a field would give it, for a plan call.
 
@@ -1278,12 +1376,12 @@ def field_form(
     """Lay out named fields in order, one labelled row each, except hidden ones.
 
     Labels of fields taller than a line, such as lists, sit at their first line.
-    A top-level form puts a line between fields and bolds their labels, so it is
-    clear where each starts and ends; a ``nested`` one, e.g. a record's, doesn't,
-    and has no margins of its own.
+    A line between fields makes clear where each starts and ends; in a
+    ``nested`` form, e.g. a record's, it runs from the record's bar. A nested
+    form has no margins of its own.
     """
     descriptions = descriptions or {}
-    widget = QWidget()
+    widget = _container()
     form = QFormLayout(widget)
     if nested:
         form.setContentsMargins(0, 0, 0, 0)
@@ -1299,18 +1397,13 @@ def field_form(
             field.hide()
             continue
         shown += 1
-        if shown > 1 and not nested:
+        if shown > 1:
             line = QFrame()
             line.setObjectName("TypeFieldSeparator")
             line.setFrameShape(QFrame.Shape.HLine)
             line.setFrameShadow(QFrame.Shadow.Sunken)
             form.addRow(line)
         label = QLabel(f"{field_label(name)}:")
-        if not nested:
-            label.setObjectName("TypeFieldParameter")
-            font = label.font()
-            font.setBold(True)
-            label.setFont(font)
         if field.wide:
             label.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
             # Line the label up with the text of the field's first row.

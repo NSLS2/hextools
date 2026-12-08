@@ -114,6 +114,8 @@ def test_a_mock_detector_shows_the_images_in_its_image_signal(RE, monkeypatch):
         set_mock_value(cam.pva.image, frame)
         _wait_for(lambda: any(f.shape == (3, 4) for f in shown))
         np.testing.assert_array_equal(shown[-1], frame)
+        # The signal's empty value before the first frame isn't shown.
+        assert all(f.size for f in shown)
     finally:
         widget.close()
         QApplication.processEvents()

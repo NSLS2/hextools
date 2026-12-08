@@ -525,11 +525,16 @@ class QtTabbedTechniqueSelector(QWidget):
         tabs.addTab(execution_view, "Plan Execution")
         self.scan_browser: QtScanBrowser | None = None
         if tiled_client is not None:
+            from hextools.gui.hex_config import check_alignment_action
+
             # Every run has the BlueskyRun spec, so selecting it finds all runs.
             self.scan_browser = QtScanBrowser(
                 tiled_client,
                 [Spec("BlueskyRun", version="3.0"), *ALL_SPECS],
                 re_client,
+            )
+            self.scan_browser.add_action(
+                check_alignment_action(tiled_client, self.scan_browser)
             )
             tabs.addTab(self.scan_browser, "Scan Browser")
         self.plan_history = QtPlanHistory(re_client)

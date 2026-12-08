@@ -277,9 +277,7 @@ class QtScanBrowser(QWidget):
         return job
 
     def _on_action_finished(self, action: ScanAction) -> None:
-        job = self._jobs.pop(action, None)
-        if job is not None:
-            job.deleteLater()
+        self._jobs.pop(action, None)
         self._update_action_buttons()
 
     def _update_action_buttons(self) -> None:

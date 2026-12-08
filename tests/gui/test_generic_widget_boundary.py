@@ -20,6 +20,7 @@ _GENERIC = ("hextools.gui.", "hextools.log", "hextools.catalog")
         "tomo_setup_view",
         "log_view",
         "jobs",
+        "job_form",
         "scan_browser",
     ],
 )

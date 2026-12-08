@@ -164,6 +164,13 @@ else:
         readable_storage=MOCK_DETECTOR_DATA_DIR
     )
 
+# Tiled draws a progress bar on stdout while reading data in chunks, which
+# clutters the terminal when the GUI reads runs in the background (e.g. to
+# check the alignment). To see it again when reading data at the prompt:
+#     c.context.show_progress = True
+if "tiled_reading_client" in globals():
+    tiled_reading_client.context.show_progress = False
+
 tw = BufferingWrapper(
     # Write each event as it arrives so the GUI can stream it live; the default
     # batches 200 events, so short scans would only show up once they finish.
@@ -197,9 +204,7 @@ RE.subscribe(filename_provider.doc_callback)
 # Define our global default path provider for the beamline
 if is_running_in_ci():
     path_provider = YMDPathProvider(
-        UUIDFilenameProvider(),
-        MOCK_DETECTOR_DATA_DIR,
-        create_dir_depth=-4
+        UUIDFilenameProvider(), MOCK_DETECTOR_DATA_DIR, create_dir_depth=-4
     )
 else:
     path_provider = NSLS2PathProvider(
@@ -480,14 +485,19 @@ if is_running_in_ci():
     configure_mock_shutter_behavior(
         _kinetixes, fe_shutter, photon_shutter, slits=[a_slits, f_slits]
     )
-    # Pixel sizes at the sample (um), and the optics' camera rotations.
+    # Pixel sizes at the sample (um), the optics' camera rotations, and the sign
+    # of the pitch correction of the axis tilt each sees.
     _kinetix_optics = {
-        kinetix1: (1.0, double_obj_camera.rotation),
-        kinetix2: (6.5, 0.0),
-        kinetix3: (10.0, wide_fov_camera.rotation),
-        kinetix4: (6.5, 0.0),
+        kinetix1: (1.0, double_obj_camera.rotation, 1),
+        kinetix2: (6.5, 0.0, 1),
+        kinetix3: (10.0, wide_fov_camera.rotation, -1),
+        kinetix4: (6.5, 0.0, 1),
     }
-    for _kinetix, (_pixel_size, _camera_rotation) in _kinetix_optics.items():
+    for _kinetix, (
+        _pixel_size,
+        _camera_rotation,
+        _pitch_sign,
+    ) in _kinetix_optics.items():
         _get_mock(_kinetix, KinetixDetectorMock).attach_motors(
             x=sample_tower.x2,
             y=sample_tower.y,
@@ -498,6 +508,7 @@ if is_running_in_ci():
             camera_rotation=_camera_rotation,
             rotation=sample_tower.ry2,
             pixel_size=_pixel_size,
+            pitch_sign=_pitch_sign,
         )
         # The snapshot's working positions nearly center and align the ball:
         # off by a little, for the alignment to find.

@@ -235,6 +235,9 @@ class QtReWaitingHookMonitor(QWidget):
     def _clear_progress_bars(self):
         for bar in self._progress_bars.values():
             self._bars_layout.removeWidget(bar)
+            # Hidden now: deleteLater waits for the event loop, which a plan
+            # run on this thread (e.g. the next scan of a job) holds up.
+            bar.hide()
             bar.deleteLater()
         self._progress_bars = {}
 

@@ -1,5 +1,7 @@
+import logging
 import os
 import time
+from dataclasses import dataclass
 from typing import cast
 
 import pytest
@@ -24,7 +26,7 @@ from hextools.gui.device_progress_viewer import QtReWaitingHookMonitor  # noqa: 
 from hextools.gui.movable_control import QtMovableControl  # noqa: E402
 from hextools.gui.plan_widget import QtPlanWidget  # noqa: E402
 from hextools.gui.run_engine_clients import InProcessRunEngineClient  # noqa: E402
-from hextools.gui.tomo_setup_view import QtTomoSetupView  # noqa: E402
+from hextools.gui.tomo_setup_view import AxisAligner, QtTomoSetupView  # noqa: E402
 
 
 def take_projections(
@@ -103,7 +105,6 @@ def test_tabs_move_the_rotation_stage_through_the_client(RE, monkeypatch):
         assert _tab_widget(tabs, 0).findChildren(QtPlanWidget)
         # No alignment plan or motors given.
         assert not _tab_widget(tabs, 2).findChildren(QWidget)
-        assert view.scan_browser is None  # no Tiled client
         assert view.findChildren(QtReWaitingHookMonitor)
     finally:
         view.close()
@@ -143,3 +144,45 @@ def _tab_widget(tabs, index: int):
     widget = tabs.widget(index)
     assert widget is not None
     return widget
+
+
+@dataclass
+class _Alignment:
+    camera: str
+    exposure_time: float
+    auto_adjust: bool = False
+
+
+def test_align_runs_the_aligner_with_the_shown_camera(RE, monkeypatch):
+    app = QApplication.instance() or QApplication([])
+    params: list[_Alignment] = []
+    shown: list[object] = []
+
+    def align(p: _Alignment):
+        params.append(p)
+        logging.getLogger("hextools_test.align").warning("scanning %s", p.camera)
+        return "results"
+
+    aligner = AxisAligner(
+        _Alignment, align, logger="hextools_test.align", on_exit=shown.append
+    )
+    view = _view(RE, aligner=aligner)
+    form = view.alignment_form
+    assert form is not None
+    try:
+        form.fields["exposure_time"].set_value(0.25)
+        assert form.run() is None  # no camera shown
+        monkeypatch.setattr(view.cameras, "selected_detectors", lambda: ["kinetix1"])
+        form.fields["auto_adjust"].set_value(True)
+        form.button.click()
+        deadline = time.monotonic() + 5
+        while not shown:
+            assert time.monotonic() < deadline
+            app.processEvents()
+            time.sleep(0.01)
+        assert shown == ["results"]
+        assert params == [_Alignment("kinetix1", 0.25, True)]
+        assert form.log_view is not None
+        assert "scanning kinetix1" in form.log_view.text()
+    finally:
+        view.close()

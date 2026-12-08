@@ -92,7 +92,7 @@ Every type is an object with a `kind`:
 | `mapping`  | `values`                                                                                         | `dict[str, T]`                       |
 | `union`    | `options`                                                                                        | `A \| B`                             |
 | `optional` | `of`                                                                                             | `T \| None`                          |
-| `record`   | `name`, `description`, `fields`                                                                  | a dataclass; see [Records](#records) |
+| `record`   | `name`, `description`, `fields`, `inline`                                                        | a dataclass; see [Records](#records) |
 | `any`      | `python` (the annotation, for display)                                                           | anything else                        |
 
 ### Which devices satisfy a `device` type
@@ -176,7 +176,7 @@ from hextools.catalog import write_catalog
 write_catalog(get_ipython().user_ns, "catalog.yml")
 ```
 
-`Units` is `hextools.catalog.Units`; the numeric constraints are
+`Units` and `Inline` are in `hextools.catalog`; the numeric constraints are
 [annotated-types](https://github.com/annotated-types/annotated-types)
 (`Ge`, `Gt`, `Le`, `Lt`, `MultipleOf`, `MinLen`, `MaxLen`).
 
@@ -246,6 +246,9 @@ Each field has a `name`, `type`, `required`, `default`, `description` and
   the dataclass docstring's numpydoc `Attributes` section.
 - Records may nest, and may appear inside `sequence`, `optional` and `union`
   types. Devices are checked at every depth.
+- `Annotated[Record, Inline()]` sets `inline`: forms show the record's fields
+  on one line, each after its label, rather than as a sub-form; e.g. for a
+  crop's four edges.
 - The class must use the `__init__` that `@dataclass` generates, since the
   record is built from its fields as keyword arguments.
 

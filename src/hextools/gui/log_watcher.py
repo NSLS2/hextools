@@ -56,4 +56,10 @@ class LogWatcher(QObject):
         logger = logging.getLogger(logger_name or None)
         handler = _SignalHandler(self, level)
         logger.addHandler(handler)
+        self._logger = logger
+        self._handler = handler
         self.destroyed.connect(lambda *_: logger.removeHandler(handler))
+
+    def close(self) -> None:
+        """Stop watching now, rather than once deleted."""
+        self._logger.removeHandler(self._handler)

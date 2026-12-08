@@ -326,6 +326,29 @@ def test_set_value_sets_a_signal_without_running_a_plan(RE, monkeypatch):
     assert call_in_bluesky_event_loop(motor.velocity.get_value()) == 3.0
 
 
+def test_execute_plan_returns_the_uids_of_the_runs_it_wrote(RE, monkeypatch):
+    import bluesky.plans as bp
+
+    def run(code):
+        RE(bp.count([], num=1))
+        RE(bp.count([], num=1))
+
+    monkeypatch.setattr(_ipython, "run_in_ipython", run)
+    uids = _client(RE).execute_plan("count")
+    assert len(uids) == 2 and len(set(uids)) == 2
+
+
+def test_get_value_reads_a_device_once(RE):
+    with init_devices():
+        motor = SimMotor(name="motor")
+    client = _client(RE, {"motor": motor})
+    client.set_value("motor.velocity", 3.0).result(timeout=5)
+    assert client.get_value("motor.velocity").result(timeout=5) == 3.0
+    assert client.get_value("motor").result(timeout=5) == 0.0
+    with pytest.raises(KeyError):
+        client.get_value("no_such_motor")
+
+
 def test_set_value_reports_progress_like_a_run_engine_wait(RE):
     with init_devices():
         motor = SimMotor(name="motor", instant=False)

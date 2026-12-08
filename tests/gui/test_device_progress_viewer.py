@@ -44,3 +44,21 @@ def test_reserves_space_for_progress_bars(reserved_bars, steady_up_to):
         assert heights[steady_up_to] < heights[steady_up_to + 1]
     finally:
         monitor.close()
+
+
+def test_finished_bars_are_hidden_at_once():
+    if QApplication.instance() is None:
+        QApplication([])
+    client: Any = _Client()
+    monitor = QtReWaitingHookMonitor(client)
+    monitor.show()
+    try:
+        monitor._handle_progress_msg({"name": "pitch", "current": 0.5})  # noqa: SLF001
+        QApplication.processEvents()
+        (bar,) = monitor._progress_bars.values()  # noqa: SLF001
+        assert bar.isVisible()
+        monitor._handle_progress_msg({"completed": True})  # noqa: SLF001
+        # Without returning to the event loop, as while the next plan runs.
+        assert not bar.isVisible()
+    finally:
+        monitor.close()

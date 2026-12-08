@@ -258,8 +258,13 @@ def test_tomo_setup_view_controls_the_sample_tower_and_camera_rotations():
             "wide_fov_camera.rotation",
             "sample_tower.pitch",
         ]
-        for tab in (0, 2):
-            assert tabs[tab].findChildren(QtPlanWidget)
+        assert tabs[0].findChildren(QtPlanWidget)
+        # Aligning is an Align button, not a plan form.
+        assert not tabs[2].findChildren(QtPlanWidget)
+        form = view.alignment_form
+        assert form is not None
+        assert form.fields["camera"].hidden  # the shown camera
+        assert form.value() is None  # until an exposure is entered
     finally:
         view.close()
         app.processEvents()

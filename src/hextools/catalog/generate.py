@@ -82,6 +82,16 @@ class Units:
     units: str
 
 
+@dataclasses.dataclass(frozen=True)
+class Inline:
+    """``Annotated`` metadata putting a dataclass's fields on one line in forms.
+
+    For a record of a few short fields, e.g. ``Annotated[Crop, Inline()]`` for
+    a crop's four edges: forms show them side by side, each after its label,
+    rather than as a sub-form. Only for dataclasses.
+    """
+
+
 def _device_kind_names(items: tuple[Any, ...], what: str) -> None:
     """Check each class item is a public device class or a runtime protocol.
 
@@ -559,12 +569,17 @@ _CONSTRAINT_KEYS = {
 def _constrain(expr: dict[str, Any], metadata: list[Any]) -> dict[str, Any]:
     """Apply ``Annotated`` metadata.
 
-    That is ``Units``, ``Excluding``, ``Including``, and annotated-types
-    constraints.
+    That is ``Units``, ``Inline``, ``Excluding``, ``Including``, and
+    annotated-types constraints.
     """
     expr = dict(expr)
     keys = _CONSTRAINT_KEYS.get(expr["kind"], {})
     for item in metadata:
+        if isinstance(item, Inline):
+            if expr["kind"] != "record":
+                raise TypeError(f"Inline() is only for dataclasses, not {expr!r}")
+            expr["inline"] = True
+            continue
         if isinstance(item, Excluding):
             expr = _restrict_devices(expr, "exclude", item.items)
             continue

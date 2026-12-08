@@ -1,8 +1,12 @@
 """HEX-specific policy adapters for generic GUI extension points."""
 
 from collections.abc import Callable
-from typing import Any
+from dataclasses import dataclass, field
+from typing import Annotated, Any
 
+from annotated_types import Ge, Gt
+
+from hextools.catalog.generate import Inline
 from hextools.catalog.model import DeviceRegistry, PlanCatalog, TypeExpr
 from hextools.gui.run_engine_clients import RunEngineClient
 from hextools.gui.signal_status_group import QtDeviceStatus, QtStatusGroup
@@ -166,28 +170,165 @@ _TOMO_SETUP_CAMERAS = {
     "kinetix3": "XF:27ID1-BI{Kinetix-Det:3}",
 }
 _TOMO_ALIGNMENT_PLAN = "tomo_alignment_scan"
+# Each camera's rotation motor, which corrects the axis roll, and the sign of
+# the sample tower pitch correction of the axis tilt it sees.
+_TOMO_ALIGNMENT_CORRECTIONS = {
+    "kinetix1": ("double_obj_camera.rotation", 1),
+    "kinetix3": ("wide_fov_camera.rotation", -1),
+}
+_TOMO_ALIGNMENT_PITCH = "sample_tower.pitch"
+# Seconds to wait for a finished scan's run to be readable from Tiled.
+_TILED_RUN_TIMEOUT = 30.0
 
 
-def tomo_setup_view(
-    re_client: RunEngineClient, tiled_client: Any = None, *, show_shutters: bool = False
+@dataclass
+class TomoAlignmentCrop:
+    """Pixels cropped from each edge of the projections before fitting.
+
+    Attributes
+    ----------
+    top : int
+        Pixels cropped from the top.
+    bottom : int
+        Pixels cropped from the bottom.
+    left : int
+        Pixels cropped from the left.
+    right : int
+        Pixels cropped from the right.
+    """
+
+    top: Annotated[int, Ge(0)] = 500
+    bottom: Annotated[int, Ge(0)] = 500
+    left: Annotated[int, Ge(0)] = 0
+    right: Annotated[int, Ge(0)] = 0
+
+
+@dataclass
+class TomoAxisAlignment:
+    """Parameters of an alignment of the tomography rotation axis.
+
+    Attributes
+    ----------
+    camera : str
+        Registry name of the camera to scan with.
+    exposure_time : float
+        Exposure time of each projection, in seconds.
+    auto_adjust : bool
+        Correct the roll (with the camera rotation) and tilt (with the sample
+        tower pitch) found, then scan again to check.
+    num_projections : int
+        Projections over the full rotation.
+    crop : TomoAlignmentCrop
+        Pixels cropped from each edge before fitting.
+    threshold_ratio : float
+        Factor on the threshold that picks the sphere out of the background.
+    """
+
+    camera: str
+    exposure_time: Annotated[float, Gt(0)]
+    auto_adjust: bool = False
+    num_projections: Annotated[int, Ge(37)] = 37
+    crop: Annotated[TomoAlignmentCrop, Inline()] = field(
+        default_factory=TomoAlignmentCrop
+    )
+    threshold_ratio: Annotated[float, Gt(0)] = 1.0
+
+
+def align_tomo_axis(
+    re_client: RunEngineClient,
+    tiled_client: Any,
+    request: TomoAxisAlignment,
+    on_result: Callable[[Any, str], Any] | None = None,
 ):
-    """Build the tomography setup view for HEX's sample tower and Kinetix cameras.
+    """Align HEX's rotation axis as a tomography setup view's Align button asks.
 
-    0/180 degree images and the sphere alignment scan are both taken with
-    ``tomo_alignment_scan``; the scan browser offers to find the rotation
-    axis roll and tilt from an alignment run, in the background, and plots
-    the result in its own window. Shutters are only shown with
-    ``show_shutters``, as the main window already has them.
+    Runs ``tomo_alignment_scan`` with ``request.camera`` (in the GUI thread, as
+    the in-process RunEngine needs), and finds the roll and tilt from the run
+    in ``tiled_client``; with ``request.auto_adjust``, corrects them with the
+    camera's rotation and the sample tower pitch, and scans again to check.
+    Called in a worker thread; see
+    :func:`~hextools.plans.tomography.alignment.align_rotation_axis`.
+
+    Returns
+    -------
+    list[AlignmentResult]
+        The first scan's result, and with a correction, the check scan's.
+    """
+    import time
+
+    from hextools.gui.jobs import run_in_gui_thread
+    from hextools.gui.run_engine_clients import DeviceName
+    from hextools.plans.tomography import alignment
+
+    camera = request.camera
+    if request.auto_adjust and camera not in _TOMO_ALIGNMENT_CORRECTIONS:
+        raise ValueError(
+            f"Auto adjust isn't set up for {camera}: only "
+            f"{', '.join(_TOMO_ALIGNMENT_CORRECTIONS)}."
+        )
+
+    def scan() -> str:
+        uids = run_in_gui_thread(
+            re_client.execute_plan,
+            _TOMO_ALIGNMENT_PLAN,
+            DeviceName(camera),
+            exposure_time=request.exposure_time,
+            num_projections=request.num_projections,
+        )
+        if not uids:
+            raise RuntimeError("The alignment scan wrote no run.")
+        return uids[-1]
+
+    def check(uid: str) -> alignment.AlignmentResult:
+        crop = request.crop
+        deadline = time.monotonic() + _TILED_RUN_TIMEOUT
+        while True:
+            try:
+                return alignment.check_alignment_from_run(
+                    uid,
+                    tiled_client,
+                    left_crop=crop.left,
+                    right_crop=crop.right,
+                    top_crop=crop.top,
+                    bottom_crop=crop.bottom,
+                    ratio=request.threshold_ratio,
+                    show_plots=False,
+                )
+            except KeyError:
+                # Tiled may not have the run yet.
+                if time.monotonic() > deadline:
+                    raise
+                time.sleep(0.5)
+
+    camera_rotation, pitch_sign = _TOMO_ALIGNMENT_CORRECTIONS.get(camera, ("", 1))
+    return alignment.align_rotation_axis(
+        scan,
+        check,
+        auto_adjust=request.auto_adjust,
+        get_position=lambda name: re_client.get_value(name).result(timeout=10),
+        move=lambda name, value: re_client.set_value(name, value).result(),
+        camera_rotation=camera_rotation,
+        pitch=_TOMO_ALIGNMENT_PITCH,
+        pitch_sign=pitch_sign,
+        on_result=on_result,
+    )
+
+
+def check_alignment_action(tiled_client: Any, parent: Any = None):
+    """Return a scan browser action that checks a tomography alignment run.
+
+    It finds the run's rotation axis roll and tilt in the background, showing
+    the alignment log, then plots the result in its own window, kept above
+    ``parent`` if given.
     """
     from functools import partial
 
     from hextools.gui.alignment_plot import QtAlignmentPlot
     from hextools.gui.scan_browser import ScanAction
-    from hextools.gui.tomo_setup_view import QtTomoSetupView
     from hextools.plans.tomography import alignment
     from hextools.specs import TOMO_ALIGNMENT_SCAN_V1
 
-    check_alignment = ScanAction(
+    return ScanAction(
         TOMO_ALIGNMENT_SCAN_V1,
         "Check Alignment",
         partial(
@@ -197,8 +338,42 @@ def tomo_setup_view(
         ),
         logger=alignment.__name__,
         title="Checking Alignment",
-        # ``view`` is looked up when a check ends, so the plot is parented to it.
-        on_exit=lambda result: QtAlignmentPlot(result, view).show(),
+        on_exit=lambda result: QtAlignmentPlot(result, parent).show(),
+    )
+
+
+def tomo_setup_view(
+    re_client: RunEngineClient, tiled_client: Any = None, *, show_shutters: bool = False
+):
+    """Build the tomography setup view for HEX's sample tower and Kinetix cameras.
+
+    0/180 degree images and the sphere alignment scan are both taken with
+    ``tomo_alignment_scan``. The Align button scans with the shown camera and
+    finds the rotation axis roll and tilt, and with Auto adjust corrects them
+    (see :func:`align_tomo_axis`), logging below its controls; the results
+    are plotted in their own windows. ``tiled_client`` is where the scans'
+    runs are read back from. Shutters are only shown with ``show_shutters``,
+    as the main window already has them.
+    """
+    from functools import partial
+
+    from hextools.gui.alignment_plot import QtAlignmentPlot
+    from hextools.gui.jobs import run_in_gui_thread
+    from hextools.gui.tomo_setup_view import AxisAligner, QtTomoSetupView
+    from hextools.plans.tomography import alignment
+
+    # Each result is plotted as soon as it's found, e.g. the first while an
+    # auto adjust corrects and scans again; ``view`` is looked up then.
+    def show_result(result: alignment.AlignmentResult, title: str) -> None:
+        def show() -> None:
+            QtAlignmentPlot(result, view, f"{title}: {result.detector}").show()
+
+        run_in_gui_thread(show)
+
+    aligner = AxisAligner(
+        TomoAxisAlignment,
+        partial(align_tomo_axis, re_client, tiled_client, on_result=show_result),
+        logger=alignment.__name__,
     )
 
     shutters, shutter_plan = shutter_controls(re_client.device_registry)
@@ -227,14 +402,6 @@ def tomo_setup_view(
             "init_angle": 0.0,
             "stop_angle": 180.0,
         },
-        alignment_plan=_TOMO_ALIGNMENT_PLAN,
-        alignment_values={
-            "num_projections": 37,
-            "init_angle": 0.0,
-            "stop_angle": 360.0,
-        },
-        tiled_client=tiled_client,
-        run_specs=[TOMO_ALIGNMENT_SCAN_V1],
-        run_actions=[check_alignment],
+        aligner=aligner,
     )
     return view

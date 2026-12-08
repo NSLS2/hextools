@@ -133,7 +133,9 @@ QLabel#statusSectionHeader {{
 QLabel#statusFieldLabel {{ color: {TEXT_MUTED}; }}
 
 /* Generated plan forms (hextools.gui.type_fields). */
-QLabel#TypeFieldParameter {{ font-weight: 600; }}
+QWidget#TypeFieldContainer,
+QScrollArea#TypeFieldScroll,
+QScrollArea#TypeFieldScroll > QWidget {{ background: transparent; }}
 QFrame#TypeFieldSeparator {{
     border: none;
     background-color: {BORDER};
@@ -147,6 +149,7 @@ QFrame#TypeFieldBar {{
 QFrame#TypeFieldItem {{
     border: 1px solid {BORDER_STRONG};
     border-radius: 6px;
+    background: transparent;
 }}
 
 QPushButton {{

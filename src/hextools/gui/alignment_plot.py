@@ -22,17 +22,25 @@ class QtAlignmentPlot(QWidget):
         What :func:`~hextools.plans.tomography.alignment.check_alignment` found.
     parent : QWidget, optional
         Kept above, though it's its own window.
+    title : str, optional
+        Window title; default: "Rotation Axis Alignment: <detector>".
     """
 
-    def __init__(self, result: AlignmentResult, parent: QWidget | None = None):
+    def __init__(
+        self,
+        result: AlignmentResult,
+        parent: QWidget | None = None,
+        title: str | None = None,
+    ):
         super().__init__(parent, Qt.WindowType.Window)
-        self.setWindowTitle(f"Rotation Axis Alignment: {result.detector}")
+        self.setWindowTitle(title or f"Rotation Axis Alignment: {result.detector}")
         self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         self.result = result
 
         summary = QLabel(
             f"{result.detector}: roll {result.roll_angle:.4f} deg, "
-            f"tilt {result.tilt_angle:.4f} deg ({result.method} fit, "
+            f"tilt {result.tilt_angle:.4f} deg, maximum y-difference "
+            f"{result.max_y_difference:.2f} px ({result.method} fit, "
             f"{len(result.x_centers)} projections)"
         )
         summary.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)

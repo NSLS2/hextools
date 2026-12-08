@@ -9,6 +9,7 @@ namespace.
 from hextools.catalog.generate import (
     Excluding,
     Including,
+    Inline,
     Units,
     describe_plan,
     device_registry,
@@ -39,6 +40,7 @@ __all__ = [
     "DeviceRegistry",
     "Excluding",
     "Including",
+    "Inline",
     "Parameter",
     "PlanCatalog",
     "PlanDescription",

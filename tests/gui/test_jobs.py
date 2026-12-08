@@ -11,7 +11,7 @@ pytest.importorskip("qtpy")
 from qtpy.QtWidgets import QApplication, QMessageBox, QWidget  # noqa: E402
 from tiled.structures.core import Spec  # noqa: E402
 
-from hextools.gui.jobs import QtLoggedJob  # noqa: E402
+from hextools.gui.jobs import QtLoggedJob, run_in_gui_thread  # noqa: E402
 from hextools.gui.log_view import QtLogView  # noqa: E402
 from hextools.gui.scan_browser import QtScanBrowser, RunSummary  # noqa: E402
 
@@ -73,8 +73,8 @@ def test_a_job_shows_its_log_while_it_runs_then_calls_on_exit(app):
         assert window is not None and window.isVisible()
         assert window.windowTitle() == "Working"
         assert QApplication.overrideCursor() is not None
-        assert job._log_view is not None
-        _wait_for(lambda: "working on 2" in job._log_view.text())  # type: ignore
+        assert job.log_view is not None
+        _wait_for(lambda: "working on 2" in job.log_view.text())  # type: ignore
         assert job.running and not results
 
         gate.set()
@@ -138,3 +138,54 @@ def test_a_scan_action_button_is_disabled_while_it_runs(app):
     finally:
         gate.set()
         browser.close()
+
+
+def test_a_job_can_run_calls_on_the_gui_thread(app):
+    gui_thread = threading.current_thread()
+    seen, finished = [], []
+
+    def work():
+        seen.append(threading.current_thread())
+        return run_in_gui_thread(lambda x: (threading.current_thread(), x * 2), 21)
+
+    job = QtLoggedJob(work, title="GUI calls", on_exit=seen.append)
+    job.finished.connect(finished.append)
+    job.start()
+    _wait_for(lambda: finished)
+    assert finished == [True]
+    worker_thread, (called_on, value) = seen
+    assert worker_thread is not gui_thread
+    assert called_on is gui_thread and value == 42
+
+
+def test_a_job_logging_to_a_view_shows_only_its_latest_run_and_errors(app, monkeypatch):
+    monkeypatch.setattr(QMessageBox, "critical", lambda *args: None)
+    view = QtLogView(watch=False)
+
+    def fail():
+        logging.getLogger("hextools_test.view_job").warning("first run")
+        raise ValueError("no sphere")
+
+    def succeed():
+        logging.getLogger("hextools_test.view_job").warning("second run")
+
+    def run(func) -> None:
+        finished: list[bool] = []
+        job = QtLoggedJob(
+            func, title="Viewed", logger="hextools_test.view_job", log_view=view
+        )
+        job.finished.connect(finished.append)
+        job.start()
+        assert job.window is None  # no popup
+        _wait_for(lambda: finished)
+
+    run(fail)
+    text = view.text()
+    assert "first run" in text
+    assert "Viewed failed: ValueError: no sphere" in text
+    assert "Traceback" not in text
+    assert "===" not in text  # the view shows just this job: no heading
+    run(succeed)
+    assert "first run" not in view.text()
+    assert "second run" in view.text()
+    view.deleteLater()
