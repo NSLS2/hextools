@@ -7,6 +7,10 @@ from bluesky.protocols import Subscribable
 from bluesky.run_engine import RunEngine
 from bluesky.utils import FailedStatus
 from IPython.core.interactiveshell import InteractiveShell
+from nslsii.ophyd_async.devices import (
+    PPSShutter,
+    ShutterStatus,
+)
 from ophyd_async.core import (
     WatchableAsyncStatus,
     callback_on_mock_put,
@@ -26,10 +30,6 @@ from hextools.devices.filters import (
     FilterMock,
     FilterPosition,
     FilterSetting,
-)
-from hextools.devices.shutter import (
-    PPSShutter,
-    ShutterStatus,
 )
 from hextools.plans.photon_delivery import (
     move_filters,

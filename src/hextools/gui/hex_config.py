@@ -170,6 +170,7 @@ _TOMO_SETUP_CAMERAS = {
     "kinetix3": "XF:27ID1-BI{Kinetix-Det:3}",
 }
 _TOMO_ALIGNMENT_PLAN = "tomo_alignment_scan"
+_TOMO_AXIS_IMAGES_PLAN = "tomo_0_180_images"
 # Each camera's rotation motor, which corrects the axis roll, and the sign of
 # the sample tower pitch correction of the axis tilt it sees.
 _TOMO_ALIGNMENT_CORRECTIONS = {
@@ -177,6 +178,17 @@ _TOMO_ALIGNMENT_CORRECTIONS = {
     "kinetix3": ("wide_fov_camera.rotation", -1),
 }
 _TOMO_ALIGNMENT_PITCH = "sample_tower.pitch"
+# Each camera's pixel sizes at the sample, in um: with each objective, or zoom.
+_TOMO_PIXEL_SIZES = {"kinetix1": (0.65, 1.3), "kinetix3": (6.5, 13.0)}
+# Motors, and signs, that dragging a camera's image sideways moves at each
+# rotation angle, and up or down at any.
+_TOMO_SAMPLE_DRAG_MOTORS = {
+    0.0: ("sample_tower.x2", -1),
+    180.0: ("sample_tower.x2", 1),
+    90.0: ("sample_tower.z2", -1),
+    270.0: ("sample_tower.z2", 1),
+}
+_TOMO_SAMPLE_DRAG_VERTICAL = ("sample_tower.y", -1)
 # Seconds to wait for a finished scan's run to be readable from Tiled.
 _TILED_RUN_TIMEOUT = 30.0
 
@@ -204,6 +216,68 @@ class TomoAlignmentCrop:
 
 
 DEFAULT_TOMO_ALIGNMENT_CROP = TomoAlignmentCrop()
+
+
+def _when_in_tiled(read: Callable[[], Any]) -> Any:
+    """Return ``read()``, retrying while Tiled doesn't have the run yet."""
+    import time
+
+    deadline = time.monotonic() + _TILED_RUN_TIMEOUT
+    while True:
+        try:
+            return read()
+        except KeyError:
+            if time.monotonic() > deadline:
+                raise
+            time.sleep(0.5)
+
+
+def take_axis_images(
+    re_client: RunEngineClient,
+    tiled_client: Any,
+    *,
+    camera: str,
+    exposure_time: Annotated[float, Gt(0)],
+):
+    """Take images at 0 and 180 degrees, to center the rotation axis.
+
+    Runs ``tomo_0_180_images`` (in the GUI thread, as the in-process RunEngine
+    needs), and reads the images back from ``tiled_client``. Called in a
+    worker thread, with the clients bound; the rest are the form's fields.
+
+    Parameters
+    ----------
+    re_client : RunEngineClient
+        Runs the scan.
+    tiled_client : tiled container
+        Where the scan's run is read back from.
+    camera : str
+        Registry name of the camera to take the images with.
+    exposure_time : float
+        Exposure time of each image, in seconds.
+
+    Returns
+    -------
+    AxisImages
+        The images at 0 and 180 degrees.
+    """
+    from hextools.gui.jobs import run_in_gui_thread
+    from hextools.gui.run_engine_clients import DeviceName
+    from hextools.gui.tomo_centering import AxisImages
+    from hextools.plans.tomography import alignment
+
+    uids = run_in_gui_thread(
+        re_client.execute_plan,
+        _TOMO_AXIS_IMAGES_PLAN,
+        DeviceName(camera),
+        exposure_time=exposure_time,
+    )
+    if not uids:
+        raise RuntimeError("The scan wrote no run.")
+    _, image0, image180 = _when_in_tiled(
+        lambda: alignment.fetch_0_180_images(uids[-1], tiled_client)
+    )
+    return AxisImages(camera, image0, image180)
 
 
 def align_tomo_axis(
@@ -255,8 +329,6 @@ def align_tomo_axis(
     list[AlignmentResult]
         The first scan's result, and with a correction, the check scan's.
     """
-    import time
-
     from hextools.gui.jobs import run_in_gui_thread
     from hextools.gui.run_engine_clients import DeviceName
     from hextools.plans.tomography import alignment
@@ -280,24 +352,18 @@ def align_tomo_axis(
         return uids[-1]
 
     def check(uid: str) -> alignment.AlignmentResult:
-        deadline = time.monotonic() + _TILED_RUN_TIMEOUT
-        while True:
-            try:
-                return alignment.check_alignment_from_run(
-                    uid,
-                    tiled_client,
-                    left_crop=crop.left,
-                    right_crop=crop.right,
-                    top_crop=crop.top,
-                    bottom_crop=crop.bottom,
-                    ratio=threshold_ratio,
-                    show_plots=False,
-                )
-            except KeyError:
-                # Tiled may not have the run yet.
-                if time.monotonic() > deadline:
-                    raise
-                time.sleep(0.5)
+        return _when_in_tiled(
+            lambda: alignment.check_alignment_from_run(
+                uid,
+                tiled_client,
+                left_crop=crop.left,
+                right_crop=crop.right,
+                top_crop=crop.top,
+                bottom_crop=crop.bottom,
+                ratio=threshold_ratio,
+                show_plots=False,
+            )
+        )
 
     camera_rotation, pitch_sign = _TOMO_ALIGNMENT_CORRECTIONS.get(camera, ("", 1))
     return alignment.align_rotation_axis(
@@ -346,18 +412,23 @@ def tomo_setup_view(
 ):
     """Build the tomography setup view for HEX's sample tower and Kinetix cameras.
 
-    0/180 degree images and the sphere alignment scan are both taken with
-    ``tomo_alignment_scan``. The Align button scans with the shown camera and
-    finds the rotation axis roll and tilt, and with Auto adjust corrects them
-    (see :func:`align_tomo_axis`), logging below its controls; the results
-    are plotted in their own windows. ``tiled_client`` is where the scans'
-    runs are read back from. Shutters are only shown with ``show_shutters``,
-    as the main window already has them.
+    0/180 degree images, taken with ``tomo_0_180_images``, are overlaid on
+    their camera to center the rotation axis with sample tower X1 (see
+    :func:`take_axis_images`); the sphere alignment scan is
+    ``tomo_alignment_scan``.
+    Dragging a camera's image moves X2/Z2 (by rotation angle) or Y, to center
+    the sample. The Align button scans with the shown camera and finds the
+    rotation axis roll and tilt, and with Auto adjust corrects them (see
+    :func:`align_tomo_axis`), logging below its controls; the results are
+    plotted in their own windows. ``tiled_client`` is where the scans' runs
+    are read back from. Shutters are only shown with ``show_shutters``, as the
+    main window already has them.
     """
     from functools import partial
 
     from hextools.gui.alignment_plot import QtAlignmentPlot
     from hextools.gui.jobs import run_in_gui_thread
+    from hextools.gui.tomo_centering import AxisCentering, SampleDrag
     from hextools.gui.tomo_setup_view import AxisAligner, QtTomoSetupView
     from hextools.plans.tomography import alignment
 
@@ -394,12 +465,13 @@ def tomo_setup_view(
             "Kinetix 3 Camera Rotation": "wide_fov_camera.rotation",
             "Sample Tower Pitch": "sample_tower.pitch",
         },
-        axis_centering_plan=_TOMO_ALIGNMENT_PLAN,
-        axis_centering_values={
-            "num_projections": 2,
-            "init_angle": 0.0,
-            "stop_angle": 180.0,
-        },
+        pixel_sizes=_TOMO_PIXEL_SIZES,
+        axis_centering=AxisCentering(
+            partial(take_axis_images, re_client, tiled_client),
+            offset_motor="sample_tower.x1",
+            logger=alignment.__name__,
+        ),
+        sample_drag=SampleDrag(_TOMO_SAMPLE_DRAG_MOTORS, _TOMO_SAMPLE_DRAG_VERTICAL),
         aligner=aligner,
     )
     return view

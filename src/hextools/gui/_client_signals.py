@@ -30,7 +30,7 @@ class QtLogRecords(QObject):
         emit = self.record.emit
         forwarder = _Forwarder(lambda record: emit(*record))
         self._forwarder = forwarder
-        self.destroyed.connect(forwarder.cancel)
+        forwarder.cancel_when_destroyed(self)
         token = re_client.subscribe_logs(lambda *record: forwarder(record))
         forwarder.on_cancel = lambda: re_client.unsubscribe_logs(token)
 
@@ -60,7 +60,7 @@ class QtRunEngineState(QObject):
         super().__init__(parent)
         # Emitted from the RunEngine's thread; Qt queues it to the receivers'.
         self._forwarder = _Forwarder(self.changed.emit)
-        self.destroyed.connect(self._forwarder.cancel)
+        self._forwarder.cancel_when_destroyed(self)
         token = re_client.subscribe_state(self._forwarder)
         self._forwarder.on_cancel = lambda: re_client.unsubscribe_state(token)
 
@@ -90,7 +90,7 @@ class QtPlanHistoryChanges(QObject):
     def __init__(self, re_client: RunEngineClient, parent: QObject):
         super().__init__(parent)
         self._forwarder = _Forwarder(self.changed.emit)
-        self.destroyed.connect(self._forwarder.cancel)
+        self._forwarder.cancel_when_destroyed(self)
         token = re_client.subscribe_history(self._forwarder)
         self._forwarder.on_cancel = lambda: re_client.unsubscribe_history(token)
 
@@ -120,7 +120,7 @@ class QtCurrentPlan(QObject):
     def __init__(self, re_client: RunEngineClient, parent: QObject):
         super().__init__(parent)
         self._forwarder = _Forwarder(self.changed.emit)
-        self.destroyed.connect(self._forwarder.cancel)
+        self._forwarder.cancel_when_destroyed(self)
         token = re_client.subscribe_plan(self._forwarder)
         self._forwarder.on_cancel = lambda: re_client.unsubscribe_plan(token)
 
@@ -152,7 +152,7 @@ class QtCatalog(QObject):
         emit = self.changed.emit
         forwarder = _Forwarder(lambda pair: emit(*pair))
         self._forwarder = forwarder
-        self.destroyed.connect(forwarder.cancel)
+        forwarder.cancel_when_destroyed(self)
         token = re_client.subscribe_catalog(
             lambda catalog, registry: forwarder((catalog, registry))
         )
@@ -183,7 +183,7 @@ class QtPlanQueueChanges(QObject):
     def __init__(self, re_client: RunEngineClient, parent: QObject):
         super().__init__(parent)
         self._forwarder = _Forwarder(self.changed.emit)
-        self.destroyed.connect(self._forwarder.cancel)
+        self._forwarder.cancel_when_destroyed(self)
         token = re_client.subscribe_queue(self._forwarder)
         self._forwarder.on_cancel = lambda: re_client.unsubscribe_queue(token)
 
@@ -212,7 +212,7 @@ class QtQueueStatus(QObject):
     def __init__(self, re_client: RunEngineClient, parent: QObject):
         super().__init__(parent)
         self._forwarder = _Forwarder(self.changed.emit)
-        self.destroyed.connect(self._forwarder.cancel)
+        self._forwarder.cancel_when_destroyed(self)
         token = re_client.subscribe_queue_status(self._forwarder)
         self._forwarder.on_cancel = lambda: re_client.unsubscribe_queue_status(token)
 

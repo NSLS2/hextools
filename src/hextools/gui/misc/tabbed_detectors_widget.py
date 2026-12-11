@@ -76,6 +76,8 @@ class QtTabbedDetectorsWidget(QTabWidget):
     """
 
     _signal_frame = Signal(str, object)
+    #: Emitted when viewers are made or removed, e.g. a tab popped out.
+    viewers_changed = Signal()
 
     def __init__(self, re_client: RunEngineClient, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -218,6 +220,14 @@ class QtTabbedDetectorsWidget(QTabWidget):
             return []
         return list(self._tab_names.get(self.currentWidget(), []))
 
+    def detector_names(self) -> list[str]:
+        """Return the names of the detectors added, in order."""
+        return list(self._detectors)
+
+    def viewers(self, name: str) -> list[NTNDAViewerWidget]:
+        """Return the viewers showing detector ``name``: its tab's, popped out ones."""
+        return list(self._viewers_by_name.get(name, []))
+
     def _tab(self, label: str) -> QWidget:
         for tab in self._tab_names:
             index = self.indexOf(tab)
@@ -234,6 +244,7 @@ class QtTabbedDetectorsWidget(QTabWidget):
             self._unsubscribe_camera_readbacks(viewer)
             self._viewers_by_name[self._viewer_names.pop(viewer)].remove(viewer)
         self._sync_running()
+        self.viewers_changed.emit()
 
     def show_frame(self, name: str, frame: np.ndarray) -> None:
         """Display ``frame`` in detector ``name``'s viewers, as if read from its PV.
@@ -349,6 +360,7 @@ class QtTabbedDetectorsWidget(QTabWidget):
         viewer = NTNDAViewerWidget(**kwargs)
         self._viewers_by_name.setdefault(name, []).append(viewer)
         self._viewer_names[viewer] = name
+        self.viewers_changed.emit()
         if signals:
             self._subscribe_camera_readbacks(viewer, signals)
         return viewer

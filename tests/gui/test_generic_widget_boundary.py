@@ -22,6 +22,8 @@ _GENERIC = ("hextools.gui.", "hextools.log", "hextools.catalog")
         "log_view",
         "jobs",
         "job_form_widget",
+        "image_overlays",
+        "tomo_centering",
         "scan_browser",
     ],
 )

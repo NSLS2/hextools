@@ -11,7 +11,7 @@ from ophyd_async.core import (
     set_mock_value,
 )
 from ophyd_async.epics.motor import Motor
-from ophyd_async.plan_stubs import store_settings
+from ophyd_async.plan_stubs import store_snapshot
 from ophyd_async.sim import SimMotor
 
 from hextools.plans import settings
@@ -51,7 +51,7 @@ def _store(RE: RunEngine, snapshot: Path, *motors_and_velocities):
     provider = YamlSettingsProvider(snapshot)
     for motor, velocity in motors_and_velocities:
         _set(RE, motor, velocity)
-        RE(store_settings(provider, motor.name, motor))
+        RE(store_snapshot(provider, motor.name, motor))
 
 
 async def test_applies_the_most_recent_snapshot_once_per_device(
@@ -124,8 +124,8 @@ async def test_set_mock_settings_gives_mocks_the_latest_values_without_moving(
     snapshot.mkdir()
     set_mock_value(m.velocity, 0.5)
     set_mock_value(m.user_setpoint, 40.0)
-    RE(store_settings(YamlSettingsProvider(snapshot), "m", m))
-    RE(store_settings(YamlSettingsProvider(snapshot), "x", x))
+    RE(store_snapshot(YamlSettingsProvider(snapshot), "m", m))
+    RE(store_snapshot(YamlSettingsProvider(snapshot), "x", x))
     (snapshot / "stale.yaml").write_text("stale-no-such-signal: 1\n")
     set_mock_value(m.velocity, 3.0)
     set_mock_value(m.user_setpoint, 0.0)

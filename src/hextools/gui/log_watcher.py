@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import weakref
 
 from qtpy.QtCore import QObject, Signal
 from qtpy.QtGui import QColor
@@ -28,11 +29,15 @@ def level_color(levelno: int) -> QColor:
 class _SignalHandler(logging.Handler):
     def __init__(self, watcher: LogWatcher, level: int):
         super().__init__(level)
-        self._watcher = watcher
+        # Weakly, so the watcher, which keeps this handler, isn't in a cycle.
+        self._watcher = weakref.ref(watcher)
 
     def emit(self, record: logging.LogRecord) -> None:
+        watcher = self._watcher()
+        if watcher is None:
+            return
         try:
-            self._watcher.record.emit(
+            watcher.record.emit(
                 record.created, record.levelno, record.levelname, record.getMessage()
             )
         except RuntimeError:

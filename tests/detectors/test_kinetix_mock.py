@@ -100,8 +100,8 @@ def test_the_ball_follows_the_attached_motors(kinetix, RE, two_shutters):
     for shutter in two_shutters:
         _set(shutter, True)
     assert abs(_ball_column(generate()) - _SIZE // 2) <= 2
-    _set(x, 0.5)  # 50 pixels right at rotation 0
-    assert abs(_ball_column(generate()) - (_SIZE // 2 + 50)) <= 2
+    _set(x, 0.5)  # 50 pixels left at rotation 0, as HEX's x2 moves it
+    assert abs(_ball_column(generate()) - (_SIZE // 2 - 50)) <= 2
 
 
 def test_the_narrowest_slits_bound_the_beam(kinetix, RE):
@@ -209,10 +209,10 @@ def test_origins_make_working_positions_nearly_centered(kinetix, RE, two_shutter
     for shutter in two_shutters:
         _set(shutter, True)
 
-    # Off center by the misalignment: 0.1 mm is 10 pixels right.
+    # Off center by the misalignment: 0.1 mm is 10 pixels left.
     call_in_bluesky_event_loop(mock.zero_at_current_positions({"axis_x": 0.1}))
     image = call_in_bluesky_event_loop(mock.generate_image(kinetix))
-    assert abs(_ball_column(image) - (_SIZE // 2 + 10)) <= 2
+    assert abs(_ball_column(image) - (_SIZE // 2 - 10)) <= 2
 
     _set(axis_x, 755.0 - 0.1)  # centering it
     image = call_in_bluesky_event_loop(mock.generate_image(kinetix))

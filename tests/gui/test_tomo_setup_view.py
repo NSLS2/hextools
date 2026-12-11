@@ -22,10 +22,15 @@ from qtpy.QtWidgets import (  # noqa: E402
 
 from hextools.gui import _ipython  # noqa: E402
 from hextools.gui.device_progress_viewer import QtReWaitingHookMonitor  # noqa: E402
+from hextools.gui.job_form_widget import QtJobFormWidget  # noqa: E402
 from hextools.gui.movable_control import QtMovableControl  # noqa: E402
-from hextools.gui.plan_form_widget import QtPlanFormWidget  # noqa: E402
 from hextools.gui.run_engine_clients import InProcessRunEngineClient  # noqa: E402
+from hextools.gui.tomo_centering import AxisCentering  # noqa: E402
 from hextools.gui.tomo_setup_view import AxisAligner, QtTomoSetupView  # noqa: E402
+
+
+def take_axis_images(camera: str, exposure_time: float):
+    """Take images at 0 and 180 degrees."""
 
 
 def take_projections(
@@ -74,8 +79,7 @@ def test_tabs_move_the_rotation_stage_through_the_client(RE, monkeypatch):
         RE,
         axis_centering_motors={"Sample X1": "x1"},
         sample_centering_motors={"Sample X1": "x1", "Missing": "no_such_motor"},
-        axis_centering_plan="take_projections",
-        axis_centering_values={"num_projections": 2, "stop_angle": 180.0},
+        axis_centering=AxisCentering(take_axis_images, offset_motor="x1"),
     )
     try:
         tabs = view.tabs
@@ -101,7 +105,11 @@ def test_tabs_move_the_rotation_stage_through_the_client(RE, monkeypatch):
         # Only the motor in the registry gets a row.
         sample = _box(_tab_widget(tabs, 1), "Sample Position")
         assert [c.path for c in sample.findChildren(QtMovableControl)] == ["x1"]
-        assert _tab_widget(tabs, 0).findChildren(QtPlanFormWidget)
+        assert view.axis_box is not None and view.axis_form is not None
+        assert _tab_widget(tabs, 0).findChildren(QtJobFormWidget)
+        assert "Take Images" in [
+            b.text() for b in view.axis_form.findChildren(QPushButton)
+        ]
         # No alignment plan or motors given.
         assert not _tab_widget(tabs, 2).findChildren(QWidget)
         assert view.findChildren(QtReWaitingHookMonitor)

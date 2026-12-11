@@ -1,15 +1,17 @@
 """Devices whose set() moves motors stop those motors when the RunEngine stops them."""
 
 import asyncio
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 
 import pytest
 from bluesky.protocols import Stoppable
 from bluesky.run_engine import RunEngine
 from bluesky.utils import maybe_await
+from nslsii.ophyd_async.devices import Slits
 from ophyd_async.core import (
     AsyncStatus,
     Device,
+    StoppedError,
     callback_on_mock_put,
     get_mock_put,
     init_devices,
@@ -24,7 +26,6 @@ from hextools.devices.motors import (
     FOV_2_4_mm_Camera,
     HomeStatus,
 )
-from hextools.devices.slits import Slits
 
 
 def _mock_slits() -> Slits:
@@ -63,18 +64,21 @@ def _camera() -> tuple[Device, list[Motor]]:
 
 @pytest.mark.parametrize("make", [_slits, _filter, _dclm, _camera])
 async def test_stop_stops_the_motors_set_moves(
-    RE: RunEngine, make: Callable[[], tuple[Device, list[Motor]]]
+    RE: RunEngine,
+    make: Callable[[], tuple[Device, list[Motor]]],
+    start_slow_move: Callable[[Motor], Awaitable[AsyncStatus]],
 ):
     device, motors = make()
     # The RunEngine stops only what it moved, and only if it is Stoppable.
     assert isinstance(device, Stoppable)
-    for motor in motors:
-        set_mock_value(motor.motor_done_move, 0)
+    moves = [await start_slow_move(motor) for motor in motors]
 
     await maybe_await(device.stop(success=False))
 
-    for motor in motors:
+    for motor, move in zip(motors, moves, strict=True):
         get_mock_put(motor.motor_stop).assert_called_once()
+        with pytest.raises(StoppedError):
+            await move
 
 
 async def _start_objective_change(camera: FOV_2_4_mm_Camera) -> AsyncStatus:
@@ -88,13 +92,20 @@ async def _start_objective_change(camera: FOV_2_4_mm_Camera) -> AsyncStatus:
 
 # Copilot and Jakub on #118: set() waited on the objective readback with no
 # timeout, so a selector stopped between objectives left its status pending.
-async def test_stop_during_an_objective_change_fails_its_status(RE: RunEngine):
+async def test_stop_during_an_objective_change_fails_its_status(
+    RE: RunEngine, start_slow_move: Callable[[Motor], Awaitable[AsyncStatus]]
+):
     camera = _mock_camera()
-    status = await _start_objective_change(camera)
+    set_mock_value(camera._obj_selector_home_sts, HomeStatus.HOMED)
+    status = camera.set(CameraObjective.LEFT_4MM)
+    await asyncio.sleep(0.01)
+    # The IOC moves the selector to the objective.
+    move = await start_slow_move(camera.obj_selector)
 
     await camera.stop()
-    set_mock_value(camera.obj_selector.motor_done_move, 1)
 
+    with pytest.raises(StoppedError):
+        await move
     with pytest.raises(RuntimeError, match="stopped"):
         await asyncio.wait_for(status, timeout=5)
 
@@ -192,17 +203,18 @@ async def test_no_objective_command_is_sent_after_stop(
     set_mock_value(camera.obj_selector.motor_done_move, 1)
     command = get_mock_put(camera.objective)
     motor_stop = get_mock_put(camera.obj_selector.motor_stop)
+    puts: list[str] = []
+    command.side_effect = lambda *_, **__: puts.append("objective")
+    motor_stop.side_effect = lambda *_, **__: puts.append("stop")
 
     status = camera.set(CameraObjective.LEFT_4MM)
     for _ in range(ticks_before_stop):
         await asyncio.sleep(0)
-    commands_before_stop = command.call_count
     await camera.stop()
 
     with pytest.raises(RuntimeError, match="stopped"):
         await asyncio.wait_for(status, timeout=5)
-    if command.call_count > commands_before_stop:
-        # A command already in flight is followed by a motor stop.
-        motor_stop.assert_called_once()
-    else:
-        assert command.call_count == commands_before_stop
+    # An objective command, even one in flight during stop(), is followed by a
+    # motor stop, as the IOC ignores a stop that comes before the move starts.
+    last_stop = len(puts) - 1 - puts[::-1].index("stop")
+    assert "objective" not in puts[last_stop:]

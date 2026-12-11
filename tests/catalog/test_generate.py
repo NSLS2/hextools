@@ -11,6 +11,7 @@ import pytest
 import yaml
 from annotated_types import Ge, Gt
 from bluesky.protocols import Movable, Readable
+from nslsii.ophyd_async.devices import Slits
 from ophyd_async.core import Device, DeviceVector, init_devices, soft_signal_rw
 from ophyd_async.sim import SimMotor, SimPointDetector
 
@@ -24,7 +25,6 @@ from hextools.catalog import (
     write_catalog,
 )
 from hextools.catalog.generate import qualified_name
-from nslslii.ophyd_async.devices import Slits
 
 jsonschema = pytest.importorskip("jsonschema")
 

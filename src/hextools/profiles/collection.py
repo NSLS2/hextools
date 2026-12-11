@@ -14,6 +14,7 @@ from bluesky.plan_stubs import mv, mvr  # noqa: F401 - operator namespace
 from bluesky.run_engine import (
     RunEngine,
     autoawait_in_bluesky_event_loop,
+    call_in_bluesky_event_loop,
 )
 from bluesky.utils import ProgressBarManager  # noqa: F401 - operator namespace
 from bluesky_tiled_plugins import BufferingWrapper, TiledWriter
@@ -25,6 +26,7 @@ from nslsii.ophyd_async.devices import (
     PPSShutter,
     Shutter,
     Slits,
+    move_slits,  # noqa: F401 - operator namespace
 )
 from nslsii.ophyd_async.providers import NSLS2PathProvider
 from nslsii.suspenders import BeamCurrentSuspender
@@ -407,6 +409,7 @@ tomo_flyscan_loop = partial(tomo_flyscan_loop, **_tomo_step_scan_devices)
 tomo_1d_step_scan = partial(tomo_1d_step_scan, **_tomo_step_scan_devices)
 tomo_2d_step_scan = partial(tomo_2d_step_scan, **_tomo_step_scan_devices)
 tomo_alignment_scan = partial(tomo_alignment_scan, rot_motor=rot_motor, **_shutters)
+tomo_0_180_images = partial(tomo_0_180_images, rot_motor=rot_motor, **_shutters)
 take_radiograph = partial(take_radiograph, panda=panda, **_shutters)
 
 # Photon delivery
@@ -476,8 +479,6 @@ if is_running_in_ci():
 
     # The Kinetix mocks image an alignment ball on the sample tower, through the
     # shutters and the A and F slits.
-    from bluesky.run_engine import call_in_bluesky_event_loop
-
     from hextools.devices.detectors.kinetix import KinetixDetectorMock
     from hextools.devices.mocks import _get_mock, configure_mock_shutter_behavior
 
@@ -488,9 +489,9 @@ if is_running_in_ci():
     # Pixel sizes at the sample (um), the optics' camera rotations, and the sign
     # of the pitch correction of the axis tilt each sees.
     _kinetix_optics = {
-        kinetix1: (1.0, double_obj_camera.rotation, 1),
+        kinetix1: (0.65, double_obj_camera.rotation, 1),
         kinetix2: (6.5, 0.0, 1),
-        kinetix3: (10.0, wide_fov_camera.rotation, -1),
+        kinetix3: (6.5, wide_fov_camera.rotation, -1),
         kinetix4: (6.5, 0.0, 1),
     }
     for _kinetix, (

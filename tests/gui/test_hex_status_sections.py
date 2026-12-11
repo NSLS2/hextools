@@ -258,7 +258,10 @@ def test_tomo_setup_view_controls_the_sample_tower_and_camera_rotations():
             "wide_fov_camera.rotation",
             "sample_tower.pitch",
         ]
-        assert tabs[0].findChildren(QtPlanFormWidget)
+        # Images to center the axis are taken from a job form, with the overlay box.
+        assert view.axis_form is not None and view.axis_box is not None
+        assert view.axis_form.fields["camera"].hidden  # the shown camera
+        assert not tabs[0].findChildren(QtPlanFormWidget)
         # Aligning is an Align button, not a plan form.
         assert not tabs[2].findChildren(QtPlanFormWidget)
         form = view.alignment_form

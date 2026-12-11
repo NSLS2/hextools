@@ -76,7 +76,10 @@ class KinetixDetectorMock(ShutterSlitAwareDetectorMock[KinetixDetector]):
         :func:`~hextools.sim.generate_alignment_ball_img` for the geometry:
         ``x``, ``y`` and ``z`` (mm) on the rotation stage, ``axis_x`` (mm) below
         it, the ``rotation`` (degrees) itself, and the axis ``pitch`` and
-        ``roll`` (degrees). ``camera_rotation`` (degrees) turns the image, so
+        ``roll`` (degrees). As HEX's stages do, a larger ``x`` or ``axis_x``
+        moves the sample left in the image at rotation 0, and a larger ``z``
+        left at 90 degrees; a larger ``y`` moves it up. ``camera_rotation``
+        (degrees) turns the image, so
         the axis appears at ``roll + camera_rotation``. The camera sees a pitch
         ``p`` as an axis tilt of ``-pitch_sign * p``: ``pitch_sign`` is the
         sign of the pitch correction of the tilt it sees, which depends on which
@@ -137,8 +140,11 @@ class KinetixDetectorMock(ShutterSlitAwareDetectorMock[KinetixDetector]):
             0.0,
             0.4 * min(xsize, ysize) * self.pixel_size / 1000,
         )
+        # HEX's x2, z2 and x1 move the sample the other way to the image's
+        # columns (see attach_motors); negating x and z together just turns the
+        # ball's mount half a turn about the axis.
         kwargs = {
-            "x": positions["x"] + offset_x,
+            "x": -positions["x"] + offset_x,
             "y": positions["y"],
             "pitch": -self._pitch_sign * positions["pitch"],
             "roll": positions["roll"] + positions["camera_rotation"],
@@ -146,8 +152,8 @@ class KinetixDetectorMock(ShutterSlitAwareDetectorMock[KinetixDetector]):
             "pixel_size": self.pixel_size,
             "shutter_open": await self.shutters_open(),
             "slit_size": await self.slit_size(),
-            "z": positions["z"] + offset_z,
-            "axis_x": positions["axis_x"],
+            "z": -positions["z"] + offset_z,
+            "axis_x": -positions["axis_x"],
             "xsize": xsize,
             "ysize": ysize,
             "ball_diameter": self.ball_diameter,

@@ -16,7 +16,7 @@ from bluesky import preprocessors as bpp
 from bluesky_tiled_plugins import CatalogOfBlueskyRuns
 from bluesky_tiled_plugins.clients.bluesky_run import BlueskyRunV3
 from matplotlib.axes import Axes
-from nslsii.ophyd_async.devices import Shutter
+from nslsii.ophyd_async.devices import Shutter, ShutterStatus
 from ophyd_async.epics.adkinetix import KinetixDetector
 from skimage import measure, segmentation
 from skimage.measure._regionprops import RegionProperties
@@ -1022,3 +1022,97 @@ def tomo_alignment_scan(
         yield from bps.mv(rot_motor.velocity, initial_velocity)
 
     return (yield from bpp.finalize_wrapper(_body(), _cleanup()))
+
+
+def tomo_0_180_images(
+    det: KinetixDetector | PhantomDetector,
+    exposure_time: float,
+    use_shutter: bool = True,
+    *,
+    fe_shutter: Shutter,
+    photon_shutter: Shutter,
+    rot_motor: RotationMotor,
+):
+    """Take an image at 0 degrees and one at 180, to center the rotation axis.
+
+    The flipped 180 degree image lines up with the 0 degree one when shifted by
+    twice the rotation axis's offset from the image center (see
+    :func:`fetch_0_180_images`). The stage is left at 180 degrees, and the
+    photon shutter as it was found, so the sample can be watched live.
+
+    Parameters
+    ----------
+    det : KinetixDetector | PhantomDetector
+        The detector to take the images with.
+    exposure_time : float
+        Exposure time of each image, in seconds.
+    use_shutter : bool, optional
+        Check the front-end shutter is open, and open the photon shutter if
+        needed. Default: True.
+    fe_shutter, photon_shutter : Shutter
+        The front-end and photon shutters.
+    rot_motor : RotationMotor
+        The rotation stage.
+    """
+    logger.info("Taking %s images at 0 and 180 deg, %s s each", det.name, exposure_time)
+    photon_was_open = (yield from bps.rd(photon_shutter.status)) == ShutterStatus.OPEN
+
+    @bpp.reset_positions_decorator(
+        [det.driver.num_images, det.driver.acquire_period, det.driver.acquire_time]
+    )
+    def _body():
+        if use_shutter:
+            yield from ensure_shutter_open(fe_shutter)
+            yield from ensure_shutter_open(photon_shutter, allow_actuation=True)
+        yield from bps.mv(
+            det.driver.acquire_time,
+            exposure_time,
+            det.driver.acquire_period,
+            exposure_time + 0.002,
+            det.driver.num_images,
+            1,
+        )
+        _md = {
+            "description": "Images at 0 and 180 degrees, to center the rotation axis",
+            "plan_name": "tomo_0_180_images",
+        }
+        yield from bp.list_scan([det], rot_motor, [0.0, 180.0], md=_md)
+
+    def _cleanup():
+        if use_shutter and not photon_was_open:
+            yield from ensure_shutter_closed(photon_shutter)
+        if isinstance(det, KinetixDetector):
+            yield from enable_preview_mode(det)
+
+    return (yield from bpp.finalize_wrapper(_body(), _cleanup()))
+
+
+def fetch_0_180_images(
+    run: BlueskyRunV3 | str | int, tiled_client: Container | None = None
+) -> tuple[str, np.ndarray, np.ndarray]:
+    """Return the detector name, and its images at 0 and 180 degrees, from a run.
+
+    Parameters
+    ----------
+    run : BlueskyRunV3 | str | int
+        A :func:`tomo_0_180_images` run, or its uid or scan id.
+    tiled_client : Container, optional
+        Tiled container to look the run up in. Defaults to ``c`` in the
+        IPython namespace.
+    """
+    if not isinstance(run, BlueskyRunV3):
+        run = _find_run(run, tiled_client)
+    detectors = run.start.get("detectors")
+    if (
+        not isinstance(detectors, list)
+        or len(detectors) != 1
+        or not isinstance(detectors[0], str)
+    ):
+        raise ValueError(f"Expected one detector in the run, got {detectors}.")
+    det_name = detectors[0]
+    logger.info("Loading %s's 0 and 180 degree images", det_name)
+    images = np.asarray(run["primary"].read()[det_name])
+    if len(images) != 2:
+        raise ValueError(f"Expected 2 images, got {len(images)}.")
+    image0, image180 = (np.squeeze(image) for image in images)
+    return det_name, image0, image180

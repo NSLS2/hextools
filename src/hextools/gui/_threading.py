@@ -121,9 +121,13 @@ class WorkerBase(QRunnable):
         self._running = True
         try:
             result = self.work()
-            self.returned.emit(result)
         except Exception as exc:
             self.errored.emit(exc)
+        else:
+            self.returned.emit(result)
+            # A traceback in the result (e.g. a returned exception) reaches this
+            # frame through its callers, so holding the result here makes a cycle.
+            del result
         self.finished.emit()
 
     def work(self):
@@ -220,12 +224,22 @@ class FunctionWorker(WorkerBase):
             )
         super().__init__()
 
-        self._func = func
+        self._func: Callable | None = func
         self._args = args
         self._kwargs = kwargs
 
     def work(self):
-        return self._func(*self._args, **self._kwargs)
+        # Let go of the function and its arguments once run: the function is often
+        # a method of the object that keeps this worker, which makes a cycle.
+        func, args, kwargs = self._func, self._args, self._kwargs
+        self._func, self._args, self._kwargs = None, (), {}
+        if func is None:
+            raise RuntimeError("A FunctionWorker runs its function only once")
+        try:
+            return func(*args, **kwargs)
+        finally:
+            # Likewise, a traceback from the call reaches this frame's locals.
+            del func, args, kwargs
 
 
 class GeneratorWorkerSignals(WorkerBaseSignals):

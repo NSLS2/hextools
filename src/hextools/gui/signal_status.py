@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 from bluesky.protocols import Reading
-from qtpy.QtCore import Qt, Signal, Slot
+from qtpy.QtCore import QObject, Qt, Signal, Slot
 from qtpy.QtWidgets import QHBoxLayout, QLabel, QWidget
 
 if TYPE_CHECKING:
@@ -61,6 +61,17 @@ class _Forwarder:
         except RuntimeError:
             # Deleted between the check and the emit, before cancel ran.
             self._emit = None
+
+    def cancel_when_destroyed(self, qobject: QObject) -> None:
+        """Cancel when ``qobject`` is destroyed.
+
+        Connected through a lambda, which the connection keeps, rather than as
+        ``qobject.destroyed.connect(self.cancel)``: PySide tracks a bound method of
+        a plain Python object weakly, and cleans up that tracking on whichever
+        thread drops the object's last reference. A client can drop it on its own
+        thread, and that cleanup off the Qt thread corrupts memory.
+        """
+        qobject.destroyed.connect(lambda *_: self.cancel())
 
     def cancel(self, *_: Any):
         """Stop forwarding and run :attr:`on_cancel`, once."""
@@ -136,7 +147,7 @@ class QtSignalStatus(QWidget):
         readings, units = self._forwarders
         for forwarder in self._forwarders:
             # Parents can delete this widget without ever closing it.
-            self.destroyed.connect(forwarder.cancel)
+            forwarder.cancel_when_destroyed(self)
         token = re_client.subscribe_reading(name, readings)
         readings.on_cancel = lambda: re_client.unsubscribe_reading(token)
         if self.show_units:

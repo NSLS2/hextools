@@ -1,14 +1,18 @@
+from collections.abc import Awaitable, Callable
 from typing import cast
 
 import pytest
 from bluesky.protocols import Stoppable
 from bluesky.run_engine import RunEngine
 from ophyd_async.core import (
+    AsyncStatus,
+    StoppedError,
     callback_on_mock_put,
     get_mock_put,
     init_devices,
     set_mock_value,
 )
+from ophyd_async.epics.motor import Motor
 
 from hextools.devices.slits import (
     FrontEndSlit,
@@ -73,15 +77,20 @@ def test_set_fe_aperture_refuses_unknown_aperture(RE: RunEngine):
         RE(set_fe_aperture(_re_slit(), cast(SlitAperture, "2 x 2 mm")))
 
 
-async def test_stop_stops_y_while_moving(RE: RunEngine):
-    fe_slit1 = _re_slit()
+async def test_stop_stops_y_while_moving(
+    RE: RunEngine, start_slow_move: Callable[[Motor], Awaitable[AsyncStatus]]
+):
+    with init_devices(mock=True):
+        fe_slit1 = FrontEndSlit("FE:TEST{Slt:1-Ax:Y}", name="fe-slit1")
     # The RunEngine stops only what it moved, and only if it is Stoppable.
     assert isinstance(fe_slit1, Stoppable)
-    set_mock_value(fe_slit1.y.motor_done_move, 0)
+    move = await start_slow_move(fe_slit1.y)
 
     await fe_slit1.stop(success=False)
 
     get_mock_put(fe_slit1.y.motor_stop).assert_called_once()
+    with pytest.raises(StoppedError):
+        await move
 
 
 async def test_stop_passes_success_to_y(RE: RunEngine, monkeypatch):

@@ -34,7 +34,7 @@ dependencies = [
   "numpy",
   "bluesky",
   "nslsii",
-  "ophyd-async",
+  "ophyd-async>=0.23.0",
   "aioca>=2.0a4",
   "p4p>=4.2.0",
   "rich>=15.0.0",
@@ -56,12 +56,12 @@ gui = [
     "qtpy",
     "pyside6",
     "pexpect",
-    "ntnda-qt-viewer @ git+https://github.com/jwlodek/ntnda-qt-viewer@v0.0.5",
+    "ntnda-qt-viewer @ git+https://github.com/jwlodek/ntnda-qt-viewer@improve-non-pv-behavior",
 ]
 
 [dependency-groups]
 dev = [
-    "ophyd-async>=0.17a2",
+    "ophyd-async>=0.23.0",
     "aioca>=2.0a4",
     "p4p>=4.2.0",
     "inflection",

@@ -16,6 +16,10 @@ from bluesky.utils import (
     RunEngineInterrupted,
 )
 from bluesky_tiled_plugins import TiledWriter
+from nslsii.ophyd_async.devices import (
+    Shutter,
+    ShutterStatus,
+)
 from ophyd_async.core import (
     Device,
     DeviceVector,
@@ -47,10 +51,6 @@ from hextools.devices.detectors import FRAME_PERIOD_MARGIN
 from hextools.devices.motors import (
     RotationMotor,
     SampleTower,
-)
-from hextools.devices.shutter import (
-    Shutter,
-    ShutterStatus,
 )
 from hextools.plans.tomography import flyscans
 from hextools.plans.tomography.flyscans import (
@@ -174,6 +174,8 @@ async def test_tomo_dark_flat(
     await ktx.driver.acquire_time.set(0.3)
     seen = _shutter_and_x_at_each_trigger(ktx, photon_shutter, sample_tower)
     docs, cache = _doc_cache()
+    # Only the plan's puts: the mock puts num_images when it connects.
+    get_mock_put(ktx.driver.num_images).reset_mock()
 
     RE(
         _no_sleeps(

@@ -30,6 +30,7 @@ from hextools.plans.tomography.alignment import (
     fit_points_to_ellipse,
     flatfield_from_projections,
     identify_sign_tilt_angle,
+    tomo_0_180_images,
     tomo_alignment_scan,
 )
 
@@ -487,6 +488,53 @@ async def test_tomo_alignment_scan(
         if msg.command == "set" and msg.obj in (rotation_motor, rotation_motor.velocity)
     ]
     assert restores == [rotation_motor, rotation_motor.velocity]
+
+
+@pytest.mark.parametrize("photon_open", [False, True])
+async def test_tomo_0_180_images_leaves_the_photon_shutter_as_found(
+    RE: RunEngine,
+    kinetix_det_factory: Callable[[int], KinetixDetector],
+    two_shutters: tuple[Shutter, Shutter],
+    motors: tuple[RotationMotor, AsyncEpicsMotor],
+    photon_open: bool,
+):
+    rotation_motor, _ = motors
+    fe_shutter, photon_shutter = two_shutters
+    ktx1 = kinetix_det_factory(1)
+    RE(bps.mv(fe_shutter, True))
+    if photon_open:
+        RE(bps.mv(photon_shutter, True))
+    initial_acquire_time = await ktx1.driver.acquire_time.get_value()
+    messages: list[Msg] = []
+    RE.msg_hook = messages.append  # type: ignore
+    events: list[dict[str, Any]] = []
+
+    RE(
+        # the shutter settle sleeps are only for hardware
+        bpp.msg_mutator(
+            tomo_0_180_images(
+                ktx1,
+                0.2,
+                fe_shutter=fe_shutter,
+                photon_shutter=photon_shutter,
+                rot_motor=rotation_motor,
+            ),
+            lambda msg: msg._replace(args=(0,)) if msg.command == "sleep" else msg,
+        ),
+        lambda name, doc: events.append(doc) if name == "event" else None,
+    )
+
+    assert len(events) == 2
+    angles = [
+        float(msg.args[0])
+        for msg in messages
+        if msg.command == "set" and msg.obj is rotation_motor
+    ]
+    assert angles == [0.0, 180.0]
+    assert await rotation_motor.user_readback.get_value() == 180.0  # left there
+    expected = ShutterStatus.OPEN if photon_open else ShutterStatus.CLOSED
+    assert await photon_shutter.status.get_value() is expected
+    assert await ktx1.driver.acquire_time.get_value() == initial_acquire_time
 
 
 def _disc(shape: tuple[int, int], center: tuple[float, float], radius: int):

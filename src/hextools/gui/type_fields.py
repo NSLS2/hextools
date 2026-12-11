@@ -29,6 +29,7 @@ import dataclasses
 import enum
 import html
 import inspect
+import weakref
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
@@ -595,18 +596,17 @@ class _Rows(QWidget):
     """Growable rows, each holding a widget, with ``+`` and ``-`` buttons.
 
     The first row can't be removed, later rows show ``-``, and the last row shows
-    ``+`` to append a row, unless adding is turned off.
+    ``+`` to append a row, unless adding is turned off. ``changed`` is emitted
+    when a row is added or removed.
     """
 
-    def __init__(
-        self,
-        make_row: Callable[[], QWidget],
-        on_change: Callable[[], None],
-        parent=None,
-    ):
+    changed = Signal()
+
+    def __init__(self, make_row: Callable[[], QWidget], parent=None):
         super().__init__(parent)
-        self._make_row = make_row
-        self._on_change = on_change
+        # Weakly, as make_row is usually a method of the field owning these rows.
+        make_row_ref = weakref.WeakMethod(make_row)
+        self._make_row = lambda: make_row_ref()()  # type: ignore[misc]
         self._can_add = True
         self.rows: list[QWidget] = []
         self._containers: list[tuple[QWidget, QToolButton, QToolButton]] = []
@@ -637,7 +637,7 @@ class _Rows(QWidget):
         self._containers.append((container, plus, minus))
         self._layout.addWidget(container)
         self._update_buttons()
-        self._on_change()
+        self.changed.emit()
         return row
 
     def remove_row(self, row: QWidget) -> None:
@@ -649,7 +649,7 @@ class _Rows(QWidget):
         container.setParent(None)
         container.deleteLater()
         self._update_buttons()
-        self._on_change()
+        self.changed.emit()
 
     def set_count(self, count: int) -> None:
         """Keep exactly ``count`` rows (at least one), adding or removing at the end."""
@@ -701,7 +701,8 @@ class ListField(TypeField):
         self._re_client = re_client
         self.unique = unique
         self._updating = False
-        self.rows = _Rows(self._new_item, self._on_items_changed)
+        self.rows = _Rows(self._new_item)
+        self.rows.changed.connect(self._on_items_changed)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(self.rows)
@@ -843,7 +844,8 @@ class MappingField(TypeField):
     ):
         super().__init__(expr, required, parent)
         self._re_client = re_client
-        self.rows = _Rows(self._new_entry, self.changed.emit)
+        self.rows = _Rows(self._new_entry)
+        self.rows.changed.connect(self.changed)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(self.rows)

@@ -9,6 +9,10 @@ from bluesky import preprocessors as bpp
 from bluesky_tiled_plugins import TiledWriter
 from bluesky_tiled_plugins.clients.bluesky_run import BlueskyRunV3
 from bluesky_tiled_plugins.clients.catalog_of_bluesky_runs import CatalogOfBlueskyRuns
+from nslsii.ophyd_async.devices import (
+    Shutter,
+    ShutterStatus,
+)
 from ophyd_async.core import (
     Device,
     get_mock_execute,
@@ -23,10 +27,6 @@ from hextools.devices.motors import (
     CollimatorTable,
     EDXDTable,
     SampleTower,
-)
-from hextools.devices.shutter import (
-    Shutter,
-    ShutterStatus,
 )
 from hextools.plans.edxd import (
     configure_test_pulses,

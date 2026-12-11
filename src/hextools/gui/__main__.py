@@ -15,6 +15,7 @@ import asyncio
 import atexit
 import os
 import time as ttime
+import weakref
 from collections.abc import Callable, Hashable
 from pathlib import Path
 from typing import Any
@@ -573,10 +574,13 @@ class _MainWindow(QMainWindow):
 
     def __init__(self, on_close):
         super().__init__()
-        self._on_close = on_close
+        # Weakly, as on_close is a method of the object that owns this window.
+        self._on_close = weakref.WeakMethod(on_close)
 
     def closeEvent(self, event):
-        self._on_close()
+        on_close = self._on_close()
+        if on_close is not None:
+            on_close()
         super().closeEvent(event)
 
 

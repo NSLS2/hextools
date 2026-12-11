@@ -5,16 +5,19 @@ import uuid
 import warnings
 from pathlib import Path
 
+from nslsii.ophyd_async.devices import Shutter, ShutterStatus
 from ophyd_async.core import (
     StaticPathProvider,
     UUIDFilenameProvider,
+    WatchableAsyncStatus,
     callback_on_mock_execute,
     init_devices,
     set_mock_value,
+    wait_for_value,
 )
+from ophyd_async.epics.motor import Motor
 
 from hextools.devices.detectors.germ import GeRMDetector
-from nslsii.ophyd_async.devices import Shutter, ShutterStatus
 
 # Pre-import websockets modules that trigger DeprecationWarnings so they are
 # cached in sys.modules before uvicorn's server thread imports them.
@@ -25,7 +28,7 @@ with warnings.catch_warnings():
     except (ImportError, Exception):
         pass
 
-from collections.abc import Callable, Generator
+from collections.abc import Awaitable, Callable, Generator
 
 import pytest
 from bluesky import Msg
@@ -266,3 +269,21 @@ def germ(RE: RunEngine, tmp_path: Path) -> GeRMDetector:
         )
     set_mock_value(germ.driver.acquire_time, 0.01)
     return germ
+
+
+@pytest.fixture
+def start_slow_move() -> Callable[[Motor], Awaitable[WatchableAsyncStatus]]:
+    """Start a mock motor on a move that is still running when the test stops it.
+
+    The move is simulated by the motor's ``VeloAndAcclRespectingMotorMock``, which
+    ends it, and sets the motor done, when the motor is sent STOP.
+    """
+
+    async def start(motor: Motor) -> WatchableAsyncStatus:
+        set_mock_value(motor.velocity, 0.001)
+        set_mock_value(motor.acceleration_time, 0.0)
+        status = motor.set(await motor.user_readback.get_value() + 1.0)
+        await wait_for_value(motor.motor_done_move, 0, timeout=1)
+        return status
+
+    return start

@@ -15,14 +15,18 @@ scikit-image = ">=0.26.0,<0.27"
 h5netcdf = ">=1.8.1,<2"
 nexpy = ">=2.1.0,<3"
 bluesky-tiled-plugins = ">=2.0.16,<3"
-nslsii = ">=0.13.0,<0.14"
-bluesky-base = ">=1.16.0,<2"
-ophyd-async = ">=0.21.4,<0.22"
 
 [pypi-dependencies]
 hextools = { path = ".", editable = true }
+# From PyPI, not conda-forge, so bluesky can come from git: conda packages that
+# depend on conda's bluesky-base would pin it. bluesky is on main for the fix
+# to call_in_bluesky_event_loop keeping its caller's frame alive; go back to a
+# release once it's out.
+bluesky = { git = "https://github.com/bluesky/bluesky", branch = "main" }
+ophyd-async = ">=0.23.0,<0.24"
+nslsii = ">=0.13.1,<0.14"
 
-[feature.qs.dependencies]
+[feature.qs.pypi-dependencies]
 bluesky-queueserver = ">=0.0.25,<0.0.26"
 bluesky-queueserver-api = ">=0.0.13,<0.0.14"
 bluesky-httpserver = ">=0.0.12,<0.0.13"
@@ -46,7 +50,7 @@ pexpect = ">=4.9.0,<5"
 # Install the `gui` extra (bluesky-widgets, ntnda-qt-viewer, ...) in this env.
 [feature.terminal.pypi-dependencies]
 hextools = { path = ".", editable = true, extras = ["gui"] }
-ntnda-qt-viewer = { git = "https://github.com/jwlodek/ntnda-qt-viewer", rev = "v0.0.5" }
+ntnda-qt-viewer = { git = "https://github.com/jwlodek/ntnda-qt-viewer", rev = "improve-non-pv-behavior" }
 
 [feature.terminal.tasks.hex-gui]
 cmd = "python -m hextools.gui"

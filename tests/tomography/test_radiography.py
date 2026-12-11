@@ -3,6 +3,10 @@ from typing import Any
 
 import pytest
 from bluesky import Msg, RunEngine
+from nslsii.ophyd_async.devices import (
+    Shutter,
+    ShutterStatus,
+)
 from ophyd_async.core import (
     Device,
     StaticPathProvider,
@@ -16,10 +20,6 @@ from ophyd_async.epics.adkinetix import KinetixDetector, KinetixTriggerMode
 from ophyd_async.epics.core import epics_signal_rw
 from ophyd_async.fastcs.panda import DatasetTable, HDFPanda, PandaHdf5DatasetType
 
-from hextools.devices.shutter import (
-    Shutter,
-    ShutterStatus,
-)
 from hextools.plans.radiography import (
     FRAME_PERIOD_MARGIN,
     take_radiograph,

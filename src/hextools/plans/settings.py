@@ -6,7 +6,7 @@ from collections.abc import Iterator
 from datetime import datetime
 from enum import StrEnum
 from pathlib import Path
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, Any, cast
 
 from bluesky.run_engine import call_in_bluesky_event_loop
 from bluesky.utils import RunEngineControlException
@@ -14,17 +14,20 @@ from IPython.core.getipython import get_ipython
 from ophyd_async.core import (
     Device,
     Settings,
+    SettingsProvider,
+    SignalRW,
     YamlSettingsProvider,
     set_mock_value,
-    walk_rw_signals,
+    walk_config_signals,
+    walk_devices,
 )
 from ophyd_async.epics.motor import Motor
 from ophyd_async.fastcs.panda import HDFPanda, apply_panda_settings
 from ophyd_async.plan_stubs import (
     apply_settings,
     apply_settings_if_different,
-    retrieve_settings,
-    store_settings,
+    retrieve_snapshot,
+    store_snapshot,
 )
 
 logger = logging.getLogger(__name__)
@@ -109,10 +112,28 @@ def _session_devices() -> Iterator[Device]:
             isinstance(obj, Device)
             and id(obj) not in seen
             and _is_connected(obj)
-            and walk_rw_signals(obj)
+            and walk_devices(obj, match=SignalRW)
         ):
             seen.add(id(obj))
             yield obj
+
+
+def _retrieve_settings(
+    provider: SettingsProvider, name: str, device: Device, only_config: bool = False
+):
+    """Retrieve the signal values stored as ``name``, without readable formats."""
+    snapshot = yield from retrieve_snapshot(provider, name, device)
+    if not only_config:
+        return snapshot.settings
+    config_signals = walk_config_signals(device).values()
+    config, _ = snapshot.settings.partition(lambda signal: signal in config_signals)
+    return config
+
+
+def _stored_values(data: dict[str, Any]) -> dict[str, Any]:
+    """Signal values by path from stored data, of either snapshot layout."""
+    # Since ophyd-async 0.23, values are under "settings", beside the formats.
+    return data["settings"] if "version" in data else data
 
 
 def _apply_plan(device: Device):
@@ -131,7 +152,7 @@ def store_device_settings_snapshot(name: str = "snapshot"):
     provider = YamlSettingsProvider(snapshot_dir)
     for device in _session_devices():
         snapshot_dir.mkdir(parents=True, exist_ok=True)
-        yield from store_settings(provider, device.name, device)
+        yield from store_snapshot(provider, device.name, device)
 
 
 def _snapshot_dir(snapshot: str | None) -> Path:
@@ -187,7 +208,7 @@ def _retrieve_snapshot(snapshot: str | None = None, only_config: bool = False):
         try:
             retrieved.append(
                 (
-                    yield from retrieve_settings(
+                    yield from _retrieve_settings(
                         provider, device.name, device, only_config=only_config
                     )
                 )
@@ -251,8 +272,10 @@ def set_mock_settings() -> None:
     for device in _session_devices():
         if not _is_mock(device) or not (snapshot_dir / f"{device.name}.yaml").exists():
             continue
-        values = call_in_bluesky_event_loop(provider.retrieve(device.name))
-        signals = walk_rw_signals(device)
+        values = _stored_values(
+            call_in_bluesky_event_loop(provider.retrieve(device.name))
+        )
+        signals = walk_devices(device, match=SignalRW)
         unknown = sorted(set(values) - set(signals))
         if unknown:
             # Debug rather than warning, since we're in mock mode.
@@ -299,7 +322,7 @@ def store_device_settings(
     if (settings_dir / f"{filename}.yaml").exists() and not overwrite:
         filename = filename + "_" + datetime.now().strftime("%Y%m%d_%H%M%S")
 
-    yield from store_settings(provider, filename, device, only_config=only_config)
+    yield from store_snapshot(provider, filename, device, only_config=only_config)
 
 
 def apply_device_settings(
@@ -325,7 +348,7 @@ def apply_device_settings(
             f"Settings file '{filename}.yaml' not found in '{settings_dir}'"
         )
 
-    settings = yield from retrieve_settings(
+    settings = yield from _retrieve_settings(
         provider, filename, device, only_config=only_config
     )
     yield from apply_settings_if_different(settings, apply_plan=_apply_plan(device))
