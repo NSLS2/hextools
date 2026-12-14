@@ -12,6 +12,7 @@ from qtpy.QtWidgets import QApplication, QLabel  # noqa: E402
 
 from hextools.catalog.model import DeviceRegistry  # noqa: E402
 from hextools.gui.available_devices import QtAvailableDevices  # noqa: E402
+from hextools.gui.device_control_widget import QtDeviceControlWidget  # noqa: E402
 from hextools.gui.run_engine_clients import InProcessRunEngineClient  # noqa: E402
 
 
@@ -67,3 +68,25 @@ def test_widget_follows_catalog_changes():
     finally:
         widget.close()
     assert client._catalog_callbacks == {}
+
+
+def test_open_shows_one_control_window_per_device_and_closes_them_with_the_list():
+    app = QApplication.instance() or QApplication([])
+    RE = RunEngine()
+    with init_devices(mock=True):
+        motor = SimMotor(name="motor")
+    client = InProcessRunEngineClient({"RE": RE, "motor": motor})
+    widget = QtAvailableDevices(client)
+    try:
+        button = widget._open_buttons["motor"]
+        assert button.isEnabled()
+        button.click()
+        window = widget._controls["motor"]
+        assert isinstance(window, QtDeviceControlWidget)
+        assert window.isWindow() and window.isVisible()
+        # Opening it again raises the same window.
+        assert widget.open_controls("motor") is window
+    finally:
+        widget.close()
+        app.processEvents()
+    assert widget._controls == {}

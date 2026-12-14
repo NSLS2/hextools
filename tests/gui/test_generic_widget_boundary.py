@@ -25,6 +25,8 @@ _GENERIC = ("hextools.gui.", "hextools.log", "hextools.catalog")
         "image_overlays",
         "tomo_centering",
         "scan_browser",
+        "device_control_widget",
+        "available_devices",
     ],
 )
 def test_generic_widgets_do_not_import_hex_policy(module):

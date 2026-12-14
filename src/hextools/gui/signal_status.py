@@ -160,6 +160,11 @@ class QtSignalStatus(QWidget):
         """The label shown before the value, e.g. for aligning several rows."""
         return self._label
 
+    @property
+    def value_widget(self) -> QWidget:
+        """The widget showing the value, e.g. for reserving its width."""
+        return self._value
+
     def _make_value_widget(self) -> QWidget:
         """Create the widget that shows the value; a selectable label by default."""
         value = QLabel("--")

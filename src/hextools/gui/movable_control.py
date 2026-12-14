@@ -78,7 +78,7 @@ def _enum_choices(expr: TypeExpr | None) -> list[tuple[str, Any]] | None:
 
 
 class QtMovableControl(QWidget):
-    """``label  readback  [setpoint]  [<] [tweak] [>]  [Stop]`` for a movable.
+    """``label  [setpoint]  [<] [tweak] [>]  readback  [Stop]`` for a movable.
 
     Entering a setpoint runs ``move_plan(path, value)`` through the RunEngine
     client, and the tweak buttons run ``tweak_plan(path, -tweak)`` /
@@ -190,7 +190,8 @@ class QtMovableControl(QWidget):
             else None
         )
         if self._readback is not None:
-            row.addWidget(self._readback, stretch=1)
+            # The label leads the row; the readback's value follows the controls.
+            row.addWidget(self._readback.label_widget)
 
         self._controls: list[QWidget] = []
         self._setpoint = self._make_setpoint()
@@ -211,6 +212,8 @@ class QtMovableControl(QWidget):
                 row.addWidget(widget)
                 self._controls.append(widget)
                 self._tweak_widgets.append(widget)
+        if self._readback is not None:
+            row.addWidget(self._readback, stretch=1)
         self._stop_button: QPushButton | None = None
         if "Stoppable" in node.protocols:
             self._stop_button = _stop_button()
@@ -261,11 +264,14 @@ class QtMovableControl(QWidget):
         """Line up with other rows.
 
         Fixes the setpoint's width, and keeps space for tweak buttons and a
-        **Stop** button where this row has none but others do.
+        **Stop** button where this row has none but others do, at the end of the
+        row so the readback stays next to the setpoint.
         """
         self._setpoint.setFixedWidth(setpoint_width)
         if tweak and not self.has_tweak and not self._tweak_space:
-            index = self._row.indexOf(self._setpoint) + 1
+            # After the readback, which then stays next to the setpoint.
+            after = self._readback if self._readback is not None else self._setpoint
+            index = self._row.indexOf(after) + 1
             for widget in reversed(_tweak_widgets(1.0, self._type)):
                 self._row.insertWidget(index, _placeholder(widget))
             self._tweak_space = True
