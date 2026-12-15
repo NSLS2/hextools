@@ -16,6 +16,7 @@ lets a detector's plugins find each other.
 import asyncio
 import inspect
 import logging
+import re
 from abc import ABC, abstractmethod
 from collections.abc import Sequence
 from pathlib import Path
@@ -181,9 +182,10 @@ class ArraySourceMock(DeviceMock[SourceT]):
     """Mock of something that outputs areaDetector arrays on a port.
 
     The default mock of every driver (:class:`ADBaseIO`) and, through
-    :class:`PluginMock`, plugin. Connected, it names its port after the device
-    unless ``port_name`` is already set. :meth:`output` passes a frame to every
-    plugin it has been told about with :meth:`connect_to`, or
+    :class:`PluginMock`, plugin. Connected, it names its port with
+    :func:`mock_port_name` unless ``port_name`` is already set.
+    :meth:`output` passes a frame to every plugin it has been told about with
+    :meth:`connect_to`, or
     :func:`link_plugins`; each takes it only if its ``nd_array_port`` names
     this one's port.
     """
@@ -203,7 +205,7 @@ class ArraySourceMock(DeviceMock[SourceT]):
     async def connect(self, device: SourceT) -> None:
         self._device = device
         if not await device.port_name.get_value():
-            set_mock_value(device.port_name, device.name)
+            set_mock_value(device.port_name, mock_port_name(device))
 
     async def port(self) -> str:
         """Return the port this one outputs on."""
@@ -220,6 +222,24 @@ class ArraySourceMock(DeviceMock[SourceT]):
         port = await self.port()
         for plugin in self._receivers:
             await plugin.input(frame, port)
+
+
+def mock_port_name(device: Device) -> str:
+    """Return a port name for a mocked driver or plugin, like an IOC's.
+
+    The initials of its top-level device's name, then the rest of its own name,
+    in capitals with ``_`` between the parts: ``PE_PROC_TIFF`` for the
+    ``perkin-elmer-proc-tiff`` of ``perkin-elmer``. A driver's ends in ``DRV``
+    instead, e.g. ``PE_DRV``.
+    """
+    root = device
+    while root.parent is not None:
+        root = root.parent
+    initials = "".join(part[0] for part in re.split(r"[-_]", root.name) if part)
+    rest = device.name.removeprefix(root.name).lstrip("-_")
+    if isinstance(device, ADBaseIO):
+        rest = "_".join([*re.split(r"[-_]", rest)[:-1], "DRV"])
+    return "_".join(filter(None, (initials, rest))).upper().replace("-", "_")
 
 
 class PluginMock(ArraySourceMock[PluginT]):

@@ -59,6 +59,9 @@ class QtDeviceControlWidget(QWidget):
     direct : bool, optional
         Set read-write signals directly, rather than through ``mv`` and ``mvr``
         plans; see :class:`QtMovableControl`. Default: True.
+    all_signals : bool, optional
+        Show every signal, not only the hinted and configuration ones, e.g. for
+        an areaDetector plugin, which marks none. Default: False.
 
     Raises
     ------
@@ -72,12 +75,14 @@ class QtDeviceControlWidget(QWidget):
         re_client: RunEngineClient,
         precision: int = 3,
         direct: bool = True,
+        all_signals: bool = False,
         parent=None,
     ):
         super().__init__(parent)
         self._re_client = re_client
         self._precision = precision
         self._direct = direct
+        self._all_signals = all_signals
         self._rows: list[QtMovableControl | QtSignalStatus] = []
 
         node = re_client.device_registry.node(name)
@@ -117,7 +122,7 @@ class QtDeviceControlWidget(QWidget):
         for key, child in node.children.items():
             child_path = node.child_path(path, key)
             if child.signal:
-                if child.read_format in _SHOWN_FORMATS:
+                if self._all_signals or child.read_format in _SHOWN_FORMATS:
                     signals[child_path] = child
             elif (sub := self._device_box(child_path, child)) is not None:
                 sub_boxes.append(sub)

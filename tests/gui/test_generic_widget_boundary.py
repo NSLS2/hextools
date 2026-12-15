@@ -26,6 +26,7 @@ _GENERIC = ("hextools.gui.", "hextools.log", "hextools.catalog")
         "tomo_centering",
         "scan_browser",
         "device_control_widget",
+        "ad_plugins",
         "available_devices",
     ],
 )

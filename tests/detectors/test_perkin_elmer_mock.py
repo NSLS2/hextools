@@ -133,6 +133,12 @@ async def test_each_plugin_takes_frames_from_the_port_it_names(RE: RunEngine):
     await middle.take_from(driver)
     await end.take_from(middle)
 
+    assert [await mock.port() for mock in (driver, middle, end)] == [
+        "S_DRV",
+        "S_MIDDLE",
+        "S_END",
+    ]
+
     await driver.output(_frame(1))
     assert taken == [1]
     assert await stage.middle.array_counter.get_value() == 1
