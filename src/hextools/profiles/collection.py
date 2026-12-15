@@ -14,7 +14,7 @@ from bluesky.plan_stubs import mv, mvr  # noqa: F401 - operator namespace
 from bluesky.run_engine import (
     RunEngine,
     autoawait_in_bluesky_event_loop,
-    call_in_bluesky_event_loop,
+    call_in_bluesky_event_loop,  # noqa: F401 - operator namespace
 )
 from bluesky.utils import ProgressBarManager  # noqa: F401 - operator namespace
 from bluesky_tiled_plugins import BufferingWrapper, TiledWriter
@@ -58,7 +58,9 @@ from hextools.devices.detectors.germ import (
 from hextools.devices.detectors.kinetix import kinetix_factory
 from hextools.devices.detectors.perkin_elmer import PerkinElmerDetector
 from hextools.devices.detectors.phantom import PhantomDetector
+from hextools.devices.detectors.plugins import NDPluginPvaIO
 from hextools.devices.filters import Filter
+from hextools.devices.mocks import setup_mock_devices
 from hextools.devices.motors import (
     CollimatorTable,
     DiffractionTable,
@@ -83,7 +85,6 @@ from hextools.plans.radiography import take_radiograph
 from hextools.plans.settings import (
     apply_device_settings,  # noqa: F401 - operator namespace
     apply_device_settings_snapshot,  # noqa: F401 - operator namespace
-    set_mock_settings,
     store_device_settings,  # noqa: F401 - operator namespace
     store_device_settings_snapshot,  # noqa: F401 - operator namespace
 )
@@ -358,6 +359,8 @@ with init_devices(
         pe_path_provider,
         name="perkin-elmer",
         proc_suffix="Proc1:",
+        # The PVA plugin whose image is the NTNDArray PV live viewers show.
+        plugins={"pva": NDPluginPvaIO("XF:27ID1-ES{PE-Det:1}Pva1:")},
     )
 
     germ = GeRMDetector(
@@ -471,50 +474,13 @@ if is_running_in_ci():
     # Plans with nested parameter types, for checking the GUI's generated forms.
     from hextools.plans.examples import *  # noqa: F403
 
-    # Start the mock devices from the beamline's most recent settings.
-    try:
-        set_mock_settings()
-    except Exception:
-        logger.exception("Could not apply the most recent settings snapshot")
-
-    # The Kinetix mocks image an alignment ball on the sample tower, through the
-    # shutters and the A and F slits.
-    from hextools.devices.detectors.kinetix import KinetixDetectorMock
-    from hextools.devices.mocks import _get_mock, configure_mock_shutter_behavior
-
-    _kinetixes = [kinetix1, kinetix2, kinetix3, kinetix4]
-    configure_mock_shutter_behavior(
-        _kinetixes, fe_shutter, photon_shutter, slits=[a_slits, f_slits]
+    setup_mock_devices(
+        fe_shutter=fe_shutter,
+        photon_shutter=photon_shutter,
+        beam_slits=[a_slits, f_slits],
+        sample_tower=sample_tower,
+        kinetixes=[kinetix1, kinetix2, kinetix3, kinetix4],
+        double_obj_camera_rotation=double_obj_camera.rotation,
+        wide_fov_camera_rotation=wide_fov_camera.rotation,
+        perkin_elmer=perkin_elmer,
     )
-    # Pixel sizes at the sample (um), the optics' camera rotations, and the sign
-    # of the pitch correction of the axis tilt each sees.
-    _kinetix_optics = {
-        kinetix1: (0.65, double_obj_camera.rotation, 1),
-        kinetix2: (6.5, 0.0, 1),
-        kinetix3: (6.5, wide_fov_camera.rotation, -1),
-        kinetix4: (6.5, 0.0, 1),
-    }
-    for _kinetix, (
-        _pixel_size,
-        _camera_rotation,
-        _pitch_sign,
-    ) in _kinetix_optics.items():
-        _get_mock(_kinetix, KinetixDetectorMock).attach_motors(
-            x=sample_tower.x2,
-            y=sample_tower.y,
-            z=sample_tower.z2,
-            axis_x=sample_tower.x1,
-            pitch=sample_tower.pitch,
-            roll=sample_tower.roll,
-            camera_rotation=_camera_rotation,
-            rotation=sample_tower.ry2,
-            pixel_size=_pixel_size,
-            pitch_sign=_pitch_sign,
-        )
-        # The snapshot's working positions nearly center and align the ball:
-        # off by a little, for the alignment to find.
-        call_in_bluesky_event_loop(
-            _get_mock(_kinetix, KinetixDetectorMock).zero_at_current_positions(
-                {"axis_x": 0.12, "y": -0.05, "pitch": 0.5, "roll": -0.3}
-            )
-        )

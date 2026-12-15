@@ -6,9 +6,11 @@ To be removed once ophyd-async provides support for the PVA plugin.
 from typing import Annotated as A
 
 import numpy as np
-from ophyd_async.core import SignalR
+from ophyd_async.core import SignalR, default_mock_class, set_mock_value
 from ophyd_async.epics.adcore import NDPluginBaseIO
 from ophyd_async.epics.core import PvSuffix, epics_signal_r
+
+from hextools.devices.mocks import PluginMock
 
 
 class NDPluginPvaIO(NDPluginBaseIO):
@@ -33,3 +35,16 @@ class NDPluginPvaIO(NDPluginBaseIO):
         pv_prefix = prefix.split("://", 1)[-1]
         self.image = epics_signal_r(np.ndarray, f"pva://{pv_prefix}{image_suffix}")
         super().__init__(prefix, name=name)
+
+
+class PvaPluginMock(PluginMock[NDPluginPvaIO]):
+    """Mock of a PVA plugin, serving what it takes as its ``image``.
+
+    It passes nothing on.
+    """
+
+    async def process(self, frame: np.ndarray) -> None:
+        set_mock_value(self.device.image, frame)
+
+
+default_mock_class(PvaPluginMock)(NDPluginPvaIO)

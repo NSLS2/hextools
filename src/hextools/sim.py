@@ -3,6 +3,8 @@
 :func:`generate_noise_img` makes a noise floor, with an out-of-focus scene in
 color modes, and :func:`generate_alignment_ball_img` a radiograph of a
 tomography alignment ball, placed by the sample stage, rotation stage and slits.
+:class:`PerkinElmerRenderer` makes a flat panel's frames: its dark offset
+pattern, and powder diffraction rings while beam reaches it.
 """
 
 import numpy as np
@@ -406,3 +408,144 @@ class AlignmentBallRenderer:
             ]
             beam *= 0.5 * (1 + np.tanh((h_gap / 2 - np.abs(u)) / mm / width))
         return beam
+
+
+class PerkinElmerRenderer:
+    """Renders a Perkin Elmer flat panel's frames, fast.
+
+    Without beam a frame is the panel's dark offset, about 4500 counts: each
+    half of the panel and each band of rows read out at its own offset, rising
+    slightly down the band and dipping at its first row, with column-to-column
+    variation, a few bright columns and hot pixels, and a roll-off at the right
+    edge. With beam, powder diffraction rings around a beamstop shadow, and
+    air scatter falling away from the beam, add to it in proportion to the
+    exposure and to how much of the beam gets through. Every frame adds read
+    and shot noise.
+
+    The patterns are computed once per frame size and kept, along with a block
+    of Gaussian noise of which each frame uses a randomly shifted window.
+
+    Parameters
+    ----------
+    rng : numpy.random.Generator, optional
+        Source of randomness, e.g. seeded for repeatable images.
+    """
+
+    #: Mean dark offset, in counts.
+    dark_level = 4500.0
+    #: Read noise, in counts.
+    read_noise = 20.0
+    #: Dark current, in counts per second of exposure.
+    dark_current = 200.0
+    #: The rings' radii, as fractions of half the frame's width, and their
+    #: peak brightness, in counts per second of exposure through the full beam.
+    rings = (
+        (0.17, 20000.0),
+        (0.25, 12000.0),
+        (0.29, 16000.0),
+        (0.41, 7000.0),
+        (0.48, 10000.0),
+        (0.58, 5000.0),
+        (0.67, 6000.0),
+        (0.74, 3000.0),
+        (0.86, 3600.0),
+        (0.93, 2000.0),
+    )
+
+    def __init__(self, rng: np.random.Generator | None = None):
+        self._rng = rng if rng is not None else np.random.default_rng()
+        self._shape: tuple[int, int] | None = None
+        self._dark: np.ndarray = np.empty((0, 0), np.float32)
+        self._diffraction: np.ndarray = np.empty((0, 0), np.float32)
+        self._noise: np.ndarray = np.empty(0, np.float32)
+
+    def _prepare(self, xsize: int, ysize: int) -> None:
+        if (ysize, xsize) == self._shape:
+            return
+        self._dark = self._dark_pattern(xsize, ysize)
+        self._diffraction = self._diffraction_pattern(xsize, ysize)
+        # Twice a frame, so any window of a frame's length fits.
+        self._noise = self._rng.standard_normal(2 * xsize * ysize, dtype=np.float32)
+        self._shape = (ysize, xsize)
+
+    def _dark_pattern(self, xsize: int, ysize: int) -> np.ndarray:
+        rng = self._rng
+        bands = 16
+        band_rows = max(ysize // bands, 1)
+        rows = np.arange(ysize)
+        band = rows // band_rows
+        right = np.arange(xsize) >= xsize // 2
+        # Each half of each band of rows reads out at its own offset.
+        offsets = rng.normal(0.0, 40.0, (band.max() + 1, 2)).astype(np.float32)
+        dark = offsets[band][:, right.astype(int)]
+        dark += self.dark_level + 120.0 * right
+        # Rising down each band, with a dip at its first row.
+        within = (rows % band_rows) / band_rows
+        dark += (60.0 * within - 150.0 * (rows % band_rows == 0))[:, np.newaxis]
+        dark += rng.normal(0.0, 15.0, xsize).astype(np.float32)
+        for fraction in (0.125, 0.5, 0.68):
+            dark[:, int(fraction * xsize)] += 1500.0
+        # Brighter along the left edge, rolling off along the right.
+        cols = np.arange(xsize)
+        dark += np.clip(1 - cols / (0.01 * xsize), 0, 1) * 300.0
+        dark -= np.clip((cols - 0.97 * xsize) / (0.03 * xsize), 0, 1) * 1500.0
+        hot = rng.integers(0, (ysize, xsize), size=(max(xsize * ysize // 20000, 1), 2))
+        dark[hot[:, 0], hot[:, 1]] += 3000.0
+        return dark.astype(np.float32)
+
+    def _diffraction_pattern(self, xsize: int, ysize: int) -> np.ndarray:
+        """Return the counts per second of exposure through the full beam."""
+        rng = self._rng
+        cx, cy = 0.52 * xsize, 0.48 * ysize
+        x = np.arange(xsize, dtype=np.float32) - cx
+        y = np.arange(ysize, dtype=np.float32)[:, np.newaxis] - cy
+        r = np.hypot(x, y)
+        theta = np.arctan2(y, x)
+        half = xsize / 2
+        pattern = 3000.0 * np.exp(-r / (0.4 * half))
+        for fraction, peak in self.rings:
+            radius = fraction * half
+            width = 2.5 + 0.004 * radius
+            # Texture: brighter and dimmer arcs around the ring.
+            phases = rng.uniform(0, 2 * np.pi, 3)
+            texture = 1 + 0.15 * sum(
+                np.cos(k * theta + phase)
+                for k, phase in zip((2, 3, 7), phases, strict=True)
+            )
+            pattern += peak * texture * np.exp(-0.5 * ((r - radius) / width) ** 2)
+        # The beamstop and the arm holding it, from the top edge.
+        shadow = (r < 0.03 * half) | ((np.abs(x) < 0.008 * half) & (y < 0))
+        pattern[shadow] *= 0.02
+        return pattern.astype(np.float32)
+
+    def render(
+        self,
+        xsize: int,
+        ysize: int,
+        exposure_time: float,
+        beam: float = 0.0,
+        data_type: ADBaseDataType = ADBaseDataType.UINT16,
+    ) -> np.ndarray:
+        """Return a frame of ``exposure_time`` seconds.
+
+        ``beam`` is the fraction of the full beam reaching the sample: 0 with a
+        shutter closed, 1 with the slits wide open.
+        """
+        self._prepare(xsize, ysize)
+        size = xsize * ysize
+        start = int(self._rng.integers(0, size))
+        noise = self._noise[start : start + size].reshape(ysize, xsize)
+        frame = self._dark + np.float32(self.dark_current * exposure_time)
+        variance = np.float32(self.read_noise**2)
+        if beam > 0:
+            signal = self._diffraction * np.float32(beam * exposure_time)
+            frame = frame + signal
+            # Shot noise: the signal's variance is its count.
+            frame += noise * np.sqrt(variance + signal)
+        else:
+            frame += noise * np.sqrt(variance)
+        dtype = numpy_dtype(data_type)
+        if np.issubdtype(dtype, np.integer):
+            info = np.iinfo(dtype)
+            frame = np.clip(np.rint(frame), info.min, info.max)
+        return frame.astype(dtype)

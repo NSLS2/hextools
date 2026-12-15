@@ -222,8 +222,13 @@ Every device is created inside `auto_init_devices`. When the block ends, it
 connects all of them concurrently (allowing 2 s each) and prints the
 connection report (`[   OK   ]`, `[ FAILED ]`, and signal counts for partly
 connected devices). With `verbose=True` it also prints why each failed device
-failed. In mock mode the devices connect to mock backends instead. Devices
-created without an explicit `name` are named after their variable.
+failed. In mock mode the devices connect to mock backends instead, and
+`hextools.devices.mocks.setup_mock_devices` then makes them behave like the
+beamline: they start from the latest settings snapshot, the Kinetixes image an
+alignment ball on the sample tower, and the Perkin Elmer acquires continuously,
+showing its dark offset, or diffraction rings while the shutters and slits let
+beam through, with its process plugin filtering and subtracting backgrounds.
+Devices created without an explicit `name` are named after their variable.
 
 The devices, in order:
 

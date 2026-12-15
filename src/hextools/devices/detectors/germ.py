@@ -3,8 +3,7 @@
 import asyncio
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from pathlib import Path
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING
 from typing import Annotated as A
 
 import numpy as np
@@ -44,6 +43,8 @@ from ophyd_async.epics.adcore import (
     NDStatsIO,
 )
 from ophyd_async.epics.core import EpicsDevice, PvSuffix
+
+from hextools.devices.mocks import FileWriterMock, _get_mock
 
 if TYPE_CHECKING:
     from nslsii.ophyd_async.devices import Shutter
@@ -477,10 +478,8 @@ class GeRMDetectorMock(DeviceMock["GeRMDetector"]):
         set_mock_value(device.stats1.total, float(frame.sum()))
 
         for writer in (device.hdf, device.tiff):
-            if await writer.capture.get_value():
-                await self._write_frame(writer, frame)
-                captured = await writer.num_captured.get_value()
-                set_mock_value(writer.num_captured, captured + 1)
+            # Saved, while capturing, by the writer's own mock.
+            await _get_mock(writer, FileWriterMock).process(frame)
 
         set_mock_value(driver.acquire, False)
 
@@ -542,34 +541,6 @@ class GeRMDetectorMock(DeviceMock["GeRMDetector"]):
         peak = np.exp(-0.5 * ((np.arange(num_bins) - center) / 2.0) ** 2)
         peak *= count / peak.sum() if peak.sum() > 0 else 0.0
         return peak, count
-
-    @staticmethod
-    async def _write_frame(writer: NDPluginFileIO, frame: np.ndarray) -> None:
-        directory = Path(await writer.file_path.get_value())
-        directory.mkdir(parents=True, exist_ok=True)
-        file_name = await writer.file_name.get_value()
-        if isinstance(writer, NDFileHDF5IO):
-            # Imported here so the detector does not require h5py unless mocked.
-            import h5py
-
-            with h5py.File(directory / f"{file_name}.h5", "a") as f:
-                if "/entry/data/data" in f:
-                    dataset = cast(h5py.Dataset, f["/entry/data/data"])
-                    dataset.resize(dataset.shape[0] + 1, axis=0)
-                    dataset[-1] = frame
-                else:
-                    f.create_dataset(
-                        "/entry/data/data",
-                        data=frame[np.newaxis],
-                        maxshape=(None, *frame.shape),
-                        chunks=(1, *frame.shape),
-                    )
-        else:
-            import tifffile
-
-            file_number = await writer.file_number.get_value()
-            tifffile.imwrite(directory / f"{file_name}_{file_number:06d}.tiff", frame)
-            set_mock_value(writer.file_number, file_number + 1)
 
 
 @default_mock_class(GeRMDetectorMock)

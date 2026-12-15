@@ -1,21 +1,31 @@
 """PerkinElmer detector support for HEX beamline."""
 
+import asyncio
 from collections.abc import Sequence
 from typing import Annotated as A
+from typing import Any
 
+import numpy as np
 from ophyd_async.core import (
+    DeviceMock,
     EnableDisable,
     PathProvider,
     SignalR,
     SignalRW,
     StrictEnum,
     TriggerableCommand,
+    callback_on_mock_put,
+    default_mock_class,
+    set_mock_put_proceeds,
+    set_mock_value,
 )
 from ophyd_async.epics.adcore import (
+    ADBaseDataType,
     ADBaseIO,
     ADContAcqAcquireLogic,
     ADContAcqTriggerLogic,
     ADHDFDataLogic,
+    ADImageMode,
     ADMultipartDataLogic,
     ADWriterFactory,
     AreaDetector,
@@ -27,6 +37,15 @@ from ophyd_async.epics.adcore import (
     NDProcessIO,
 )
 from ophyd_async.epics.core import PvSuffix
+
+from hextools.devices.mocks import (
+    ArraySourceMock,
+    PluginMock,
+    ShutterSlitAwareDetectorMock,
+    _get_mock,
+    link_plugins,
+)
+from hextools.sim import PerkinElmerRenderer
 
 
 class PerkinElmerTriggerMode(StrictEnum):
@@ -177,3 +196,153 @@ class PerkinElmerDetector(AreaDetector[PerkinElmerIO]):
             )
         )
         self.add_detector_logics(*sans_writer)
+
+
+class PerkinElmerDetectorMock(ShutterSlitAwareDetectorMock[PerkinElmerDetector]):
+    """Mock behaviour that simulates a Perkin Elmer's continuous acquisition.
+
+    While ``acquire`` is set, the driver takes a frame every ``acquire_time``
+    (see :class:`~hextools.sim.PerkinElmerRenderer`): the panel's dark offset,
+    with diffraction rings while the shutters given to :meth:`set_shutters`
+    are open, scaled by how far the slits given to :meth:`set_slits` let the
+    beam through. Each frame goes through the plugins as the IOC's would, each
+    taking its frames from the plugin its ``nd_array_port`` names:
+
+    - The circular buffer passes on the ``post_count`` frames after its
+      ``trigger_`` is set, while capturing, then clears ``trigger_``.
+    - The process plugin filters and subtracts backgrounds; see
+      :class:`~hextools.devices.mocks.ProcessPluginMock`.
+    - The HDF5 and TIFF plugins save what they get while capturing.
+    - A PVA plugin (:class:`NDPluginPvaIO`, as ``pva``) serves what the
+      ``trans`` plugin gets as its ``image``, e.g. to live viewers.
+
+    By default the circular buffer and ``trans`` take the driver's frames, the
+    process plugin the circular buffer's, and the file writers the process
+    plugin's. Each plugin is mocked by its class's default mock; see
+    :class:`~hextools.devices.mocks.PluginMock`.
+    """
+
+    #: The panel's size, in pixels.
+    size = (2048, 2048)
+    #: The slit gaps, in mm, that let the whole beam through.
+    full_beam = (0.5, 0.5)
+
+    def __init__(self, name: str = "", parent: DeviceMock | None = None) -> None:
+        super().__init__(name, parent)
+        # Kept, so frames after the first reuse the panel's patterns.
+        self._renderer = PerkinElmerRenderer()
+
+    async def beam_fraction(self) -> float:
+        """Return the fraction of the beam reaching the sample: 0 if shut out."""
+        if not await self.shutters_open():
+            return 0.0
+        gaps = await self.slit_size()
+        if gaps is None:
+            return 1.0
+        fractions = [
+            np.clip(gap / full, 0, 1)
+            for gap, full in zip(gaps, self.full_beam, strict=True)
+        ]
+        return float(np.prod(fractions))
+
+    async def generate_image(self, device: PerkinElmerDetector) -> np.ndarray:
+        """Return the frame ``device`` would take now."""
+        driver = device.driver
+        xsize, ysize = (
+            await driver.array_size_x.get_value(),
+            await driver.array_size_y.get_value(),
+        )
+        kwargs = {
+            "xsize": xsize or self.size[1],
+            "ysize": ysize or self.size[0],
+            "exposure_time": await driver.acquire_time.get_value(),
+            "beam": await self.beam_fraction(),
+            "data_type": await driver.data_type.get_value(),
+        }
+        # A full frame takes a moment; don't hold up the event loop meanwhile.
+        return await asyncio.to_thread(self._renderer.render, **kwargs)
+
+    async def connect(self, device: PerkinElmerDetector) -> None:
+        """Mock signals to simulate the detector and its plugins."""
+        driver = device.driver
+        ysize, xsize = self.size
+        set_mock_value(driver.array_size_x, xsize)
+        set_mock_value(driver.array_size_y, ysize)
+        set_mock_value(driver.data_type, ADBaseDataType.UINT16)
+        set_mock_value(driver.serial_number, "Mock Perkin Elmer")
+
+        # The plugin chain: driver -> CB -> proc -> file writers, and
+        # driver -> trans -> PVA, until the plans point trans at the CB. Each
+        # plugin is already mocked by its class's default PluginMock.
+        source = _get_mock(driver, ArraySourceMock)
+        cb = _get_mock(device.get_plugin("cb", NDCircularBuffIO), PluginMock)
+        proc = _get_mock(device.get_plugin("proc", NDProcessIO), PluginMock)
+        trans = _get_mock(device.get_plugin("trans", NDPluginBaseIO), PluginMock)
+        chain: list[tuple[PluginMock[Any], ArraySourceMock[Any]]] = [
+            (cb, source),
+            (proc, cb),
+            (trans, source),
+        ]
+        for name, upstream in (("tiff", proc), ("hdf", proc), ("pva", trans)):
+            try:
+                plugin = device.get_plugin(name, NDPluginBaseIO)
+            except (AttributeError, TypeError):
+                continue
+            chain.append((_get_mock(plugin, PluginMock), upstream))
+            if isinstance(plugin, NDFileHDF5IO):
+                set_mock_value(plugin.array_size0, ysize)
+                set_mock_value(plugin.array_size1, xsize)
+        link_plugins(device)
+
+        # Writable ones are put, so their setpoints match their readbacks, as an
+        # IOC's do (and plans restore setpoints).
+        await asyncio.gather(
+            driver.acquire_time.set(1.0),
+            driver.acquire_period.set(1.0),
+            # Continuously acquiring, as the real one always is.
+            driver.image_mode.set(ADImageMode.CONTINUOUS),
+            *(plugin.take_from(upstream) for plugin, upstream in chain),
+        )
+
+        # A Perkin Elmer's frame time is its exposure.
+        def on_acquire_time(value: float) -> None:
+            set_mock_value(driver.acquire_period, value)
+
+        callback_on_mock_put(driver.acquire_time, on_acquire_time)
+
+        async def acquire() -> None:
+            try:
+                while True:
+                    acquire_time = await driver.acquire_time.get_value()
+                    try:
+                        frame, _ = await asyncio.gather(
+                            self.generate_image(device), asyncio.sleep(acquire_time)
+                        )
+                    except RuntimeError as error:
+                        # Python is exiting, with the acquisition still running.
+                        if "after shutdown" in str(error):
+                            return
+                        raise
+                    counter = await driver.array_counter.get_value()
+                    set_mock_value(driver.array_counter, counter + 1)
+                    await source.output(frame)
+            finally:
+                set_mock_value(driver.acquire, False)
+                set_mock_put_proceeds(driver.acquire, True)
+
+        acquisition: list[asyncio.Task] = []
+
+        def on_acquire(value: bool) -> None:
+            running = acquisition and not acquisition[-1].done()
+            if value and not running:
+                # Acquire is a busy record: its put completes when acquisition ends.
+                set_mock_put_proceeds(driver.acquire, False)
+                acquisition[:] = [asyncio.ensure_future(acquire())]
+            elif not value and running:
+                acquisition[-1].cancel()
+
+        callback_on_mock_put(driver.acquire, on_acquire)
+
+
+# Make every Perkin Elmer simulate its dark offset and diffraction in mock mode.
+default_mock_class(PerkinElmerDetectorMock)(PerkinElmerDetector)

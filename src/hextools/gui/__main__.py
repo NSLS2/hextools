@@ -180,7 +180,7 @@ class QtTomographyView(QWidget):
                 "XF:27ID1-BI{Kinetix-Det:" + str(i) + "}",
                 show_profile_lines=True,
                 preserve_aspect_ratio=True,
-                image_signal=KINETIX_IMAGE_SIGNAL,
+                image_signal=PVA_IMAGE_SIGNAL,
             )
         detectors.add_combined("Dual Cam", ["kinetix1", "kinetix3"])
         detectors.add_detector(
@@ -216,8 +216,8 @@ class QtTomographyView(QWidget):
         self.setLayout(vbox)
 
 
-#: A Kinetix's PVA plugin image, which a mock Kinetix's viewers show.
-KINETIX_IMAGE_SIGNAL = "pva.image"
+#: A detector's PVA plugin image, which a mock detector's viewers show.
+PVA_IMAGE_SIGNAL = "pva.image"
 
 #: Strips and energy bins of a GeRM frame; ``mca`` holds it flattened.
 GERM_IMAGE_SHAPE = (192, 4096)
@@ -315,7 +315,10 @@ class QtXRDView(QWidget):
         top = QHBoxLayout()
         detectors = QtTabbedDetectorsWidget(re_client)
         detectors.add_detector(
-            "perkin_elmer", "XF:27ID1-ES{PE-Det:1}", preserve_aspect_ratio=True
+            "perkin_elmer",
+            "XF:27ID1-ES{PE-Det:1}",
+            image_signal=PVA_IMAGE_SIGNAL,
+            preserve_aspect_ratio=True,
         )
         top.addWidget(detectors, stretch=3)
 

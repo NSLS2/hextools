@@ -20,7 +20,13 @@ from ophyd_async.epics.adcore import (
 from ophyd_async.epics.adkinetix import KinetixDetector, KinetixTriggerMode
 
 from hextools.devices.detectors.plugins import NDPluginPvaIO
-from hextools.devices.mocks import Position, ShutterSlitAwareDetectorMock, read_position
+from hextools.devices.mocks import (
+    HDF5WriterMock,
+    Position,
+    ShutterSlitAwareDetectorMock,
+    _get_mock,
+    read_position,
+)
 from hextools.sim import AlignmentBallRenderer
 
 
@@ -170,11 +176,12 @@ class KinetixDetectorMock(ShutterSlitAwareDetectorMock[KinetixDetector]):
         set_mock_value(device.driver.data_type, ADBaseDataType.UINT16)
 
         # Set default array sizes on HDF plugin if present
+        hdf: HDF5WriterMock | None
         try:
-            hdf = device.get_plugin("hdf", NDFileHDF5IO)
-            set_mock_value(hdf.array_size0, 3200)
-            set_mock_value(hdf.array_size1, 3200)
-            self.mock_file_writer(hdf)
+            hdf_io = device.get_plugin("hdf", NDFileHDF5IO)
+            set_mock_value(hdf_io.array_size0, 3200)
+            set_mock_value(hdf_io.array_size1, 3200)
+            hdf = _get_mock(hdf_io, HDF5WriterMock)
         except (AttributeError, TypeError):
             hdf = None
         try:
@@ -227,7 +234,7 @@ class KinetixDetectorMock(ShutterSlitAwareDetectorMock[KinetixDetector]):
                         self.generate_image(device), asyncio.sleep(acquire_time)
                     )
                     if hdf is not None:
-                        await self.write_frame(hdf, frame)
+                        await hdf.process(frame)
                     if pva is not None:
                         set_mock_value(pva.image, frame)
                     taken += 1
