@@ -3,6 +3,7 @@ from typing import Any
 
 import pytest
 from bluesky import Msg, RunEngine
+from bluesky.utils import FailedStatus
 from ophyd_async.core import (
     Device,
     StaticPathProvider,
@@ -55,15 +56,31 @@ async def test_take_radiograph_single_row(
             use_shutter=True,
             fe_shutter=fe_shutter,
             photon_shutter=photon_shutter,
+            sample_name="sample",
+            description="radiograph series",
         ),
         cache_docs,  # type: ignore
     )
 
     # Each acquisition is its own run, so each opens its own file
-    for kind in ("start", "descriptor", "stream_resource", "stop", "event"):
+    for kind in ("start", "descriptor", "stream_resource", "stop"):
         assert len(docs[kind]) == num_acquisitions
     assert len(docs["stream_datum"]) == num_acquisitions
     assert all(start["plan_name"] == "take_radiograph" for start in docs["start"])
+    assert all(start["detectors"] == [ktx.name] for start in docs["start"])
+    assert all(start["sample_name"] == "sample" for start in docs["start"])
+    assert all(start["description"] == "radiograph series" for start in docs["start"])
+    assert all(stop["exit_status"] == "success" for stop in docs["stop"])
+    assert "trigger" not in messages_by_type
+    for command in (
+        "stage",
+        "unstage",
+        "prepare",
+        "declare_stream",
+        "kickoff",
+        "complete",
+    ):
+        assert len(messages_by_type[command]) == num_acquisitions
 
     # the gap between runs; longer sleeps are shutter settling
     delay_sleeps = [m for m in messages_by_type.get("sleep", []) if m.args[0] == wait]
@@ -150,6 +167,9 @@ async def test_external_trigger_radiograph_is_paced_by_the_panda(
     def cache_docs(name: str, doc: dict[str, Any]):
         docs.setdefault(name, []).append(doc)
 
+    messages: list[Msg] = []
+    RE.msg_hook = messages.append
+
     RE(
         take_radiograph(
             [ktx],
@@ -188,6 +208,69 @@ async def test_external_trigger_radiograph_is_paced_by_the_panda(
     bits_b = [call.args[0] for call in get_mock_put(panda.bits.b).call_args_list]
     assert bits_b.count(1) == num_iterations
     assert await panda.bits.b.get_value() == 0
+    assert not any(msg.command == "trigger" for msg in messages)
+    bursts = [
+        index
+        for index, msg in enumerate(messages)
+        if msg.command == "set" and msg.obj is panda.bits.b and msg.args[0]
+    ]
+    assert len(bursts) == num_iterations
+    for burst in bursts:
+        kickoff = max(
+            index
+            for index, msg in enumerate(messages[:burst])
+            if msg.command == "kickoff"
+        )
+        assert any(
+            msg.command == "sleep" and msg.args == (0.1,)
+            for msg in messages[kickoff:burst]
+        )
+
+
+async def test_external_trigger_failure_closes_run_and_cleans_up(
+    RE: RunEngine,
+    kinetix_det_factory: Callable[[int], KinetixDetector],
+    panda_pacing,
+    two_shutters: tuple[Shutter, Shutter],
+):
+    fe_shutter, photon_shutter = two_shutters
+    set_mock_value(photon_shutter.status, ShutterStatus.OPEN)
+    ktx = kinetix_det_factory(1)
+    panda = panda_pacing([ktx])
+    docs: dict[str, list[dict[str, Any]]] = {}
+
+    def cache_docs(name: str, doc: dict[str, Any]):
+        docs.setdefault(name, []).append(doc)
+
+    def fail_on_pulse(value):
+        if value:
+            raise RuntimeError("Pulse start failed")
+
+    callback_on_mock_put(panda.bits.b, fail_on_pulse)
+
+    with pytest.raises(FailedStatus):
+        RE(
+            take_radiograph(
+                [ktx],
+                0.1,
+                num_images=10,
+                external_trigger=True,
+                use_shutter=False,
+                fe_shutter=fe_shutter,
+                photon_shutter=photon_shutter,
+                panda=panda,
+            ),
+            cache_docs,
+        )
+
+    assert len(docs["stop"]) == 1
+    assert docs["stop"][0]["exit_status"] == "fail"
+    assert await panda.bits.b.get_value() == 0
+    assert not await panda.pcap.arm.get_value()
+    assert await photon_shutter.status.get_value() == ShutterStatus.CLOSED
+    assert await ktx.driver.trigger_mode.get_value() == KinetixTriggerMode.INTERNAL
+    hdf = ktx.get_plugin("hdf", NDPluginFileIO)
+    assert get_mock_put(hdf.capture).call_args.args == (False,)
 
 
 def test_external_trigger_without_a_panda_fails_before_arming(

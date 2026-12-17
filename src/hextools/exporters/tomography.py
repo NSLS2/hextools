@@ -291,3 +291,57 @@ def export_tomo_dark_flat_to_h5(
     logger.info(
         f"Finished exporting tomography dark/flat run {scan_id} to {scan_id_dir_path}"
     )
+
+
+def export_radiography_to_h5(
+    radiography_scan: BlueskyRunV3 | str | int,
+    tiled_client: CatalogOfBlueskyRuns | None = None,
+):
+    """Export radiography data links, baseline data, and run metadata.
+
+    Files are written under the proposal directory in
+    ``tomography/radiograph/scan_<scan_id>``.
+
+    Parameters
+    ----------
+    radiography_scan : BlueskyRunV3 | str | int
+        The run to export, or its uid/scan id to look up in ``tiled_client``.
+    tiled_client : CatalogOfBlueskyRuns | None, optional
+        The catalog used for run lookup. If None, use the global namespace.
+    """
+    if isinstance(radiography_scan, (str, int)):
+        tiled_client = ensure_available(CatalogOfBlueskyRuns, c=tiled_client)
+        run = tiled_client[radiography_scan]
+    else:
+        run = radiography_scan
+
+    if not isinstance(run, BlueskyRunV3):
+        raise ValueError("Failed to resolve radiography run to a BlueskyRunV3 instance")
+
+    run_start = run.start
+    proposal, cycle, scan_id = confirm_required_start_fields(run_start)
+    scan_id_dir_path = Path(
+        f"/nsls2/data/hex/proposals/{cycle}/{proposal}/tomography/radiograph/scan_{scan_id:05}"
+    )
+    scan_id_dir_path.mkdir(parents=True, exist_ok=True)
+
+    primary = find_hdf_datasets(run, "primary", scan_id_dir_path)
+    det_names = [name for name, (_, _, ndim) in primary.items() if ndim >= 3]
+    single_det = len(det_names) == 1
+    logger.info(f"Exporting radiography scan {scan_id} with detectors {det_names}")
+
+    nxs_path = scan_id_dir_path / f"scan_{scan_id:05}.nxs"
+    logger.info(f"Writing {nxs_path}")
+    with h5py.File(nxs_path, "w") as h5file:
+        data_grp = h5file.require_group("/entry/data")
+        for name, (relpath, dataset, _) in primary.items():
+            link_name = "data" if single_det and name in det_names else name
+            data_grp[link_name] = h5py.ExternalLink(relpath, dataset)
+            logger.info(f"Linked /entry/data/{link_name} -> {relpath}:{dataset}")
+
+        logger.info("Writing baseline data")
+        create_baseline_dataset(run, h5file)
+
+    logger.info(f"Writing run metadata to {scan_id_dir_path}")
+    run_metadata_to_json(run, scan_id, scan_id_dir_path)
+    logger.info(f"Finished exporting radiography scan {scan_id} to {nxs_path}")
