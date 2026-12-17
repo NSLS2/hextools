@@ -132,6 +132,20 @@ QLabel#statusSectionHeader {{
 }}
 QLabel#statusFieldLabel {{ color: {TEXT_MUTED}; }}
 
+/* About dialog (hextools.gui.about). */
+QLabel#aboutTitle {{ font-size: 20px; font-weight: 600; }}
+QLabel#aboutSubtitle {{ color: {TEXT_MUTED}; font-size: 13px; }}
+QLabel#aboutSectionHeader {{ color: {ACCENT_TEXT}; font-weight: 600; }}
+QLabel#aboutFieldLabel {{ color: {TEXT_MUTED}; }}
+QLabel#aboutFieldValue {{ font-family: monospace; }}
+QLabel#aboutNotice {{ color: {TEXT_MUTED}; font-size: 11px; }}
+QFrame#aboutSeparator {{
+    border: none;
+    background-color: {BORDER};
+    max-height: 1px;
+    min-height: 1px;
+}}
+
 /* Generated plan forms (hextools.gui.type_fields). */
 QWidget#TypeFieldContainer,
 QScrollArea#TypeFieldScroll,

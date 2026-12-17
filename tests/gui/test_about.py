@@ -13,7 +13,7 @@ from hextools.gui.logo import bnl_logo  # noqa: E402
 
 
 def test_about_describes_the_package_and_shows_the_logo():
-    _app = QApplication.instance() or QApplication([])
+    app = QApplication.instance() or QApplication([])
     dialog = QtAboutDialog(
         "HEX Data Acquisition",
         "hextools",
@@ -21,10 +21,16 @@ def test_about_describes_the_package_and_shows_the_logo():
         logo=bnl_logo(),
     )
     try:
-        assert "Tools for NSLS-II HEX beamline" in dialog.description.text()
-        assert "not installed" in dialog.versions.text()
-        assert hextools.__version__ in dialog.versions.text()
+        # The docstring's "hextools:" prefix and copyright are split off.
+        assert dialog.description.text() == "Tools for NSLS-II HEX beamline"
+        assert dialog.notice.text().startswith("Copyright")
         assert dialog.logo is not None and dialog.logo.parent() is dialog
+
+        info = dialog.version_info()
+        assert info.splitlines()[0] == f"HEX Data Acquisition {hextools.__version__}"
+        assert "not installed" in info
+        dialog.copy_version_info()
+        assert app.clipboard().text() == info  # type: ignore[union-attr]
     finally:
         dialog.deleteLater()
 
@@ -35,5 +41,6 @@ def test_about_without_a_logo_or_docstring():
     try:
         assert dialog.logo is None
         assert dialog.description.text() == ""
+        assert dialog.notice.text() == ""
     finally:
         dialog.deleteLater()

@@ -46,11 +46,11 @@ qtpy = ">=2.4.3,<3"
 pyside6 = ">=6.9.0,<7"
 nexpy = ">=2.0.3,<3"
 pexpect = ">=4.9.0,<5"
+ntnda-qt-viewer = ">=0.0.7"
 
 # Install the `gui` extra (bluesky-widgets, ntnda-qt-viewer, ...) in this env.
 [feature.terminal.pypi-dependencies]
 hextools = { path = ".", editable = true, extras = ["gui"] }
-ntnda-qt-viewer = ">=0.0.7"
 
 [feature.terminal.tasks.hex-gui]
 cmd = "python -m hextools.gui"
