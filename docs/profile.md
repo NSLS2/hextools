@@ -129,14 +129,21 @@ info, except a pause, which is a warning, and a panic, which is an error.
 ```python
 if not is_running_in_ci():
     configure_bluesky_json_logging(ipython=get_ipython(), RE=RE)
+    os.environ.setdefault("OTEL_SERVICE_NAME", "hextools")
+    configure_bluesky_tracing()
 ```
 
 nslsii writes the bluesky, ophyd, ophyd-async, nslsii and IPython log records and a
 short summary of every document the RunEngine emits as JSON lines in
-`/var/log/bluesky` (set `BLUESKY_JSON_LOG_DIR` to change it). The facility's
-Grafana Alloy agent sends the files to Loki; read them in Grafana Explore with
-the `loki-bluesky` data source. hextools' own messages (plan narration and
-warnings) stay on the console. Mock sessions and CI skip this.
+`/var/log/bluesky` (set `BLUESKY_JSON_LOG_DIR` to change it), which the facility's
+log collection reads. hextools' own messages (plan narration and warnings) stay on
+the console.
+
+`configure_bluesky_tracing` sends the session's OpenTelemetry spans (RunEngine runs
+and messages, ophyd status objects) over OTLP/HTTP to the collector on the host
+(`http://localhost:4318` unless `OTEL_EXPORTER_OTLP_ENDPOINT` says otherwise), as
+service `hextools` unless `OTEL_SERVICE_NAME` is already set. `OTEL_SDK_DISABLED=true`
+turns it off. Mock sessions and CI skip both.
 
 ```python
 RE.waiting_hook = ProgressBarManager()
