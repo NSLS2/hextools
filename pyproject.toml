@@ -56,7 +56,7 @@ gui = [
     "qtpy",
     "pyside6",
     "pexpect",
-    "ntnda-qt-viewer @ git+https://github.com/jwlodek/ntnda-qt-viewer@improve-non-pv-behavior",
+    "ntnda-qt-viewer>=0.0.7",
 ]
 
 [dependency-groups]

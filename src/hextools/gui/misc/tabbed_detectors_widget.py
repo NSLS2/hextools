@@ -7,14 +7,37 @@ from enum import Enum
 from typing import Any
 
 import numpy as np
-from ntnda_qt_viewer import CameraControls, NTNDAViewerWidget
+from ntnda_qt_viewer import CameraControls, NTNDAViewerWidget, ViewerColors
 from qtpy.QtCore import Qt, Signal, Slot
 from qtpy.QtWidgets import QHBoxLayout, QTabWidget, QToolButton, QWidget
 
 from hextools.gui._client_signals import QtCatalog
+from hextools.gui._theme import CRIMSON, TEAL, THEMES, current_theme
 from hextools.gui.run_engine_clients import RunEngineClient
+from hextools.gui.theme_switch import _notifier
 
 logger = logging.getLogger(__name__)
+
+
+def viewer_colors(theme: str) -> ViewerColors:
+    """Return the viewers' plot colors for ``theme``.
+
+    On the light theme, the background and axes follow the theme's, the
+    profiles are teal, as the default cyan doesn't show on light backgrounds,
+    and the profile lines crimson: dark enough to show against the light
+    background when at the image's edge, where they start, and still bright
+    enough on the image. ROIs keep their colors.
+    """
+    if theme != "light":
+        return ViewerColors()
+    palette = THEMES["light"]
+    return ViewerColors(
+        background=palette["BACKGROUND"],
+        axes=palette["TEXT_MUTED"],
+        profile_curves=TEAL,
+        profile_lines=CRIMSON,
+    )
+
 
 #: Viewer camera control to the signal behind it, under an ophyd-async
 #: areaDetector; used by mock detectors, whose controls go through the client.
@@ -96,6 +119,9 @@ class QtTabbedDetectorsWidget(QTabWidget):
         self._camera_subscriptions: dict[NTNDAViewerWidget, list[Any]] = {}
         self._image_signals: dict[str, str | None] = {}
         self._image_subscriptions: dict[str, Any] = {}
+        # Each detector's latest image, shown by its viewers when they start:
+        # they drop frames while stopped, and a mock's may come only once.
+        self._latest_frames: dict[str, np.ndarray] = {}
         self._re_client = re_client
 
         self._pop_out_button = QToolButton()
@@ -112,6 +138,7 @@ class QtTabbedDetectorsWidget(QTabWidget):
         self._catalog = QtCatalog(re_client, self)
         self._catalog.changed.connect(lambda *_: self._refresh())
         self._signal_frame.connect(self._on_frame)
+        _notifier().changed.connect(self._set_theme)
         self._update_pop_out_button()
 
     def add_detector(
@@ -246,10 +273,21 @@ class QtTabbedDetectorsWidget(QTabWidget):
         self._sync_running()
         self.viewers_changed.emit()
 
+    @Slot(str)
+    def _set_theme(self, theme: str) -> None:
+        """Recolor the viewers for ``theme``, except those given their own colors."""
+        colors = viewer_colors(theme)
+        for name, viewers in self._viewers_by_name.items():
+            if "colors" in self._detectors[name]:
+                continue
+            for viewer in viewers:
+                viewer.set_colors(colors)
+
     def show_frame(self, name: str, frame: np.ndarray) -> None:
         """Display ``frame`` in detector ``name``'s viewers, as if read from its PV.
 
-        Safe to call from any thread. Shown only while the viewers are running.
+        Safe to call from any thread. Shown now by the running viewers, and by
+        the others when they start, unless a newer frame comes first.
         """
         self._signal_frame.emit(name, frame)
 
@@ -257,6 +295,7 @@ class QtTabbedDetectorsWidget(QTabWidget):
     def _on_frame(self, name: str, frame: np.ndarray) -> None:
         if frame.size == 0:
             return  # No image yet, e.g. a mock camera's before its first frame.
+        self._latest_frames[name] = frame
         for viewer in self._viewers_by_name.get(name, []):
             viewer.push_frame(frame)
 
@@ -338,6 +377,9 @@ class QtTabbedDetectorsWidget(QTabWidget):
                 pass
         for viewer in wanted - self._running:
             viewer.connect_stream()
+            latest = self._latest_frames.get(self._viewer_names[viewer])
+            if latest is not None:
+                viewer.push_frame(latest)
         self._running = wanted
 
     def showEvent(self, event):
@@ -350,6 +392,7 @@ class QtTabbedDetectorsWidget(QTabWidget):
 
     def _make_viewer(self, name: str, **overrides: Any) -> NTNDAViewerWidget:
         kwargs = {**self._detectors[name], **overrides}
+        kwargs.setdefault("colors", viewer_colors(current_theme()))
         signals: dict[str, tuple[str, Any]] = {}
         if self._re_client.mock:
             signals = self._mock_camera_signals(name)

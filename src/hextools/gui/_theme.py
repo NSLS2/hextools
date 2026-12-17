@@ -286,6 +286,8 @@ QTableCornerButton::section {{ background-color: {TEAL}; border: none; }}
 QMenuBar {{ background-color: {TEAL}; color: {ON_ACCENT}; padding: 2px; }}
 QMenuBar::item {{ background: transparent; padding: 5px 12px; border-radius: 4px; }}
 QMenuBar::item:selected {{ background: {TEAL_HOVER}; }}
+/* Logos are drawn on whatever is behind them. */
+QtLogo {{ background: transparent; }}
 QMenu {{
     background-color: {SURFACE}; border: 1px solid {BORDER_STRONG}; padding: 4px;
 }}

@@ -902,10 +902,10 @@ environments:
       - conda: https://conda.anaconda.org/conda-forge/noarch/zipp-4.1.2-pyh5ded981_0.conda
       - pypi: ./
       - pypi: git+https://github.com/bluesky/bluesky?branch=main#c72afe9d17d63b072f89c244432b9ea65142694f
-      - pypi: git+https://github.com/jwlodek/ntnda-qt-viewer?rev=improve-non-pv-behavior#7fd5a9c5936584bb46500bb9a40754cea828a129
       - pypi: https://files.pythonhosted.org/packages/1c/8a/b34eb6d94c0b7ac75d278e6c67990c4be5311ea9d9f6e6c101bf48df3068/databroker-2.0.2-py2.py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/21/bd/4d1f59c9287ec5f93f9d879db3ac06785ba7c4d04a7120678d894e0c53d0/caproto-1.3.0-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/23/ef/3b82c9a5c6fe4bcc7ebafbc4a06efe4f631929441bddd5d53541434fb941/pyOlog-4.5.1-py3-none-any.whl
+      - pypi: https://files.pythonhosted.org/packages/24/d8/bd5bc5ccb61c73e8b43d09732406078b4c141cf2c19a0133220c9f31077b/ntnda_qt_viewer-0.0.7-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/26/c2/2ec71837ac862d823de280e72c245686b37de6dde0a18a02c9c18f589c39/setuptools_dso-2.12.4-py2.py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/27/cd/c883e1a7c447479d6e13985565080e3fea88ab5a107c21684c813dba1875/flexcache-0.3-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/2b/2c/96c5546c2c49210b2bd057b177c4910139117256729bfab1e4685d13fb05/ophyd_async-0.23.0-py3-none-any.whl
@@ -2261,12 +2261,12 @@ environments:
       - conda: https://conda.anaconda.org/conda-forge/noarch/zipp-4.1.2-pyh5ded981_0.conda
       - pypi: ./
       - pypi: git+https://github.com/bluesky/bluesky?branch=main#c72afe9d17d63b072f89c244432b9ea65142694f
-      - pypi: git+https://github.com/jwlodek/ntnda-qt-viewer?rev=improve-non-pv-behavior#7fd5a9c5936584bb46500bb9a40754cea828a129
       - pypi: https://files.pythonhosted.org/packages/17/63/7f1eaa42d9d80f8045376c797495d07d342a3e392a6a6e5674982a6c46a8/pvxslibs-1.5.4-cp311-cp311-manylinux2014_x86_64.whl
       - pypi: https://files.pythonhosted.org/packages/1b/dd/a9fe6a0a09512da23951c68bf36466aeecd89def3183dc095edbc807ddc5/pint-0.25.3-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/1c/8a/b34eb6d94c0b7ac75d278e6c67990c4be5311ea9d9f6e6c101bf48df3068/databroker-2.0.2-py2.py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/21/bd/4d1f59c9287ec5f93f9d879db3ac06785ba7c4d04a7120678d894e0c53d0/caproto-1.3.0-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/23/ef/3b82c9a5c6fe4bcc7ebafbc4a06efe4f631929441bddd5d53541434fb941/pyOlog-4.5.1-py3-none-any.whl
+      - pypi: https://files.pythonhosted.org/packages/24/d8/bd5bc5ccb61c73e8b43d09732406078b4c141cf2c19a0133220c9f31077b/ntnda_qt_viewer-0.0.7-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/26/c2/2ec71837ac862d823de280e72c245686b37de6dde0a18a02c9c18f589c39/setuptools_dso-2.12.4-py2.py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/27/cd/c883e1a7c447479d6e13985565080e3fea88ab5a107c21684c813dba1875/flexcache-0.3-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/2b/2c/96c5546c2c49210b2bd057b177c4910139117256729bfab1e4685d13fb05/ophyd_async-0.23.0-py3-none-any.whl
@@ -2813,11 +2813,11 @@ environments:
       - conda: https://conda.anaconda.org/conda-forge/noarch/zipp-4.1.2-pyh5ded981_0.conda
       - pypi: ./
       - pypi: git+https://github.com/bluesky/bluesky?branch=main#c72afe9d17d63b072f89c244432b9ea65142694f
-      - pypi: git+https://github.com/jwlodek/ntnda-qt-viewer?rev=improve-non-pv-behavior#7fd5a9c5936584bb46500bb9a40754cea828a129
       - pypi: https://files.pythonhosted.org/packages/03/0f/113c5e2f4f12d6beb964276c73fbcf0a82fcbbe46700046c0ab32d95de0a/pymongo-4.20.3-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl
       - pypi: https://files.pythonhosted.org/packages/1c/8a/b34eb6d94c0b7ac75d278e6c67990c4be5311ea9d9f6e6c101bf48df3068/databroker-2.0.2-py2.py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/21/bd/4d1f59c9287ec5f93f9d879db3ac06785ba7c4d04a7120678d894e0c53d0/caproto-1.3.0-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/23/ef/3b82c9a5c6fe4bcc7ebafbc4a06efe4f631929441bddd5d53541434fb941/pyOlog-4.5.1-py3-none-any.whl
+      - pypi: https://files.pythonhosted.org/packages/24/d8/bd5bc5ccb61c73e8b43d09732406078b4c141cf2c19a0133220c9f31077b/ntnda_qt_viewer-0.0.7-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/26/c2/2ec71837ac862d823de280e72c245686b37de6dde0a18a02c9c18f589c39/setuptools_dso-2.12.4-py2.py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/27/cd/c883e1a7c447479d6e13985565080e3fea88ab5a107c21684c813dba1875/flexcache-0.3-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/2b/2c/96c5546c2c49210b2bd057b177c4910139117256729bfab1e4685d13fb05/ophyd_async-0.23.0-py3-none-any.whl
@@ -3364,10 +3364,10 @@ environments:
       - conda: https://conda.anaconda.org/conda-forge/noarch/zipp-4.1.2-pyh5ded981_0.conda
       - pypi: ./
       - pypi: git+https://github.com/bluesky/bluesky?branch=main#c72afe9d17d63b072f89c244432b9ea65142694f
-      - pypi: git+https://github.com/jwlodek/ntnda-qt-viewer?rev=improve-non-pv-behavior#7fd5a9c5936584bb46500bb9a40754cea828a129
       - pypi: https://files.pythonhosted.org/packages/1c/8a/b34eb6d94c0b7ac75d278e6c67990c4be5311ea9d9f6e6c101bf48df3068/databroker-2.0.2-py2.py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/21/bd/4d1f59c9287ec5f93f9d879db3ac06785ba7c4d04a7120678d894e0c53d0/caproto-1.3.0-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/23/ef/3b82c9a5c6fe4bcc7ebafbc4a06efe4f631929441bddd5d53541434fb941/pyOlog-4.5.1-py3-none-any.whl
+      - pypi: https://files.pythonhosted.org/packages/24/d8/bd5bc5ccb61c73e8b43d09732406078b4c141cf2c19a0133220c9f31077b/ntnda_qt_viewer-0.0.7-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/26/c2/2ec71837ac862d823de280e72c245686b37de6dde0a18a02c9c18f589c39/setuptools_dso-2.12.4-py2.py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/27/cd/c883e1a7c447479d6e13985565080e3fea88ab5a107c21684c813dba1875/flexcache-0.3-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/2b/2c/96c5546c2c49210b2bd057b177c4910139117256729bfab1e4685d13fb05/ophyd_async-0.23.0-py3-none-any.whl
@@ -4269,10 +4269,10 @@ environments:
       - conda: https://conda.anaconda.org/conda-forge/noarch/zipp-4.1.2-pyh5ded981_0.conda
       - pypi: ./
       - pypi: git+https://github.com/bluesky/bluesky?branch=main#c72afe9d17d63b072f89c244432b9ea65142694f
-      - pypi: git+https://github.com/jwlodek/ntnda-qt-viewer?rev=improve-non-pv-behavior#7fd5a9c5936584bb46500bb9a40754cea828a129
       - pypi: https://files.pythonhosted.org/packages/1c/8a/b34eb6d94c0b7ac75d278e6c67990c4be5311ea9d9f6e6c101bf48df3068/databroker-2.0.2-py2.py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/21/bd/4d1f59c9287ec5f93f9d879db3ac06785ba7c4d04a7120678d894e0c53d0/caproto-1.3.0-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/23/ef/3b82c9a5c6fe4bcc7ebafbc4a06efe4f631929441bddd5d53541434fb941/pyOlog-4.5.1-py3-none-any.whl
+      - pypi: https://files.pythonhosted.org/packages/24/d8/bd5bc5ccb61c73e8b43d09732406078b4c141cf2c19a0133220c9f31077b/ntnda_qt_viewer-0.0.7-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/26/c2/2ec71837ac862d823de280e72c245686b37de6dde0a18a02c9c18f589c39/setuptools_dso-2.12.4-py2.py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/27/cd/c883e1a7c447479d6e13985565080e3fea88ab5a107c21684c813dba1875/flexcache-0.3-py3-none-any.whl
       - pypi: https://files.pythonhosted.org/packages/2b/2c/96c5546c2c49210b2bd057b177c4910139117256729bfab1e4685d13fb05/ophyd_async-0.23.0-py3-none-any.whl
@@ -16351,7 +16351,7 @@ packages:
   - bluesky-widgets ; extra == 'gui'
   - docstring-parser ; extra == 'gui'
   - matplotlib ; extra == 'gui'
-  - ntnda-qt-viewer @ git+https://github.com/jwlodek/ntnda-qt-viewer@improve-non-pv-behavior ; extra == 'gui'
+  - ntnda-qt-viewer>=0.0.7 ; extra == 'gui'
   - pexpect ; extra == 'gui'
   - pyqtgraph ; extra == 'gui'
   - pyside6 ; extra == 'gui'
@@ -16447,21 +16447,6 @@ packages:
   - zict<3 ; extra == 'old-persistentdict'
   - bluesky[cmd,common,dev,ipython,olog,plotting,streamz,tools,zmq] ; extra == 'all'
   requires_python: '>=3.10'
-- pypi: git+https://github.com/jwlodek/ntnda-qt-viewer?rev=improve-non-pv-behavior#7fd5a9c5936584bb46500bb9a40754cea828a129
-  name: ntnda-qt-viewer
-  version: 0.0.5.dev7+g7fd5a9c59
-  requires_dist:
-  - aioca>=2.0
-  - p4p>=4.2.2
-  - pyqtgraph>=0.14.0
-  - qtpy>=2.4.3
-  - pyside6>=6.9,<6.10 ; extra == 'pyside6'
-  - pyqt6>=6.9,<6.10 ; extra == 'pyqt6'
-  - blosc2 ; extra == 'codecs'
-  - lz4 ; extra == 'codecs'
-  - pillow ; extra == 'codecs'
-  - imagecodecs ; extra == 'codecs'
-  requires_python: '>=3.11'
 - pypi: https://files.pythonhosted.org/packages/01/f9/575c8d760eae1fc99651b7cc5efd96ad5379ca4d6b53750b0fb4fe983f34/imagesize-2.0.1-py3-none-any.whl
   name: imagesize
   version: 2.0.1
@@ -16816,6 +16801,22 @@ packages:
   name: pyolog
   version: 4.5.1
   sha256: 531a37c3f4c064d8108ad4a2216874d600fe133a07951e0a825e1dfe950de88a
+- pypi: https://files.pythonhosted.org/packages/24/d8/bd5bc5ccb61c73e8b43d09732406078b4c141cf2c19a0133220c9f31077b/ntnda_qt_viewer-0.0.7-py3-none-any.whl
+  name: ntnda-qt-viewer
+  version: 0.0.7
+  sha256: 8747a69cf4080d9cac7d1e947eca40548bf76e8b8845fe8347c20a05ac01d058
+  requires_dist:
+  - aioca>=2.0
+  - p4p>=4.2.2
+  - pyqtgraph>=0.14.0
+  - qtpy>=2.4.3
+  - pyside6>=6.9,<6.10 ; extra == 'pyside6'
+  - pyqt6>=6.9,<6.10 ; extra == 'pyqt6'
+  - blosc2 ; extra == 'codecs'
+  - lz4 ; extra == 'codecs'
+  - pillow ; extra == 'codecs'
+  - imagecodecs ; extra == 'codecs'
+  requires_python: '>=3.11'
 - pypi: https://files.pythonhosted.org/packages/26/c2/2ec71837ac862d823de280e72c245686b37de6dde0a18a02c9c18f589c39/setuptools_dso-2.12.4-py2.py3-none-any.whl
   name: setuptools-dso
   version: 2.12.4

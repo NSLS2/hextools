@@ -1,4 +1,5 @@
 import atexit
+import gc
 import os
 import sys
 from types import SimpleNamespace
@@ -17,7 +18,7 @@ from IPython.terminal.interactiveshell import TerminalInteractiveShell  # noqa: 
 from nslsii.ophyd_async.devices import Slits  # noqa: E402
 from ophyd_async.core import init_devices  # noqa: E402
 from ophyd_async.sim import PatternGenerator, SimPointDetector  # noqa: E402
-from qtpy.QtCore import QCoreApplication, QEvent  # noqa: E402
+from qtpy.QtCore import QCoreApplication, QEvent, Qt  # noqa: E402
 from qtpy.QtWidgets import QApplication  # noqa: E402
 
 import hextools.gui.__main__ as gui_main  # noqa: E402
@@ -32,6 +33,7 @@ import hextools.plans.xrd  # noqa: E402
 import hextools.utils  # noqa: E402
 from hextools.catalog.generate import is_plan  # noqa: E402
 from hextools.gui.__main__ import QtDataAcquisitionWindow  # noqa: E402
+from hextools.gui.logo import QtLogo  # noqa: E402
 from hextools.gui.run_engine_clients import InProcessRunEngineClient  # noqa: E402
 from hextools.gui.slits_control import QtSlitsSelector  # noqa: E402
 
@@ -107,6 +109,21 @@ def test_closing_the_window_tears_down(RE, det):
     window._qt_window.close()
 
     _assert_torn_down(RE, det, before)
+
+
+def test_the_menu_bar_shows_the_bnl_logo_at_its_right(RE, det):
+    window = _window(RE)
+    try:
+        # Kept by the menu bar, not by a Python reference.
+        gc.collect()
+        menu_bar = window._qt_window.menuBar()
+        corner = menu_bar.cornerWidget(Qt.Corner.TopRightCorner)
+        assert isinstance(corner, QtLogo)
+        assert corner.image.name == "bnl-logo-white.svg"
+        # As tall as the bar's items, so the bar isn't any taller for it.
+        assert corner.sizeHint().height() == menu_bar.sizeHint().height() - 4
+    finally:
+        window._qt_window.close()
 
 
 def test_view_menu_opens_one_beamline_status_window(RE, det):

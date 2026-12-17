@@ -9,6 +9,7 @@ import bluesky.preprocessors as bpp
 import numpy as np
 from bluesky.callbacks.fitting import PeakStats
 from bluesky.preprocessors import finalize_wrapper, subs_wrapper
+from bluesky.utils import short_uid
 from nslsii.ophyd_async.devices import PPSShutter, Shutter, ShutterStatus
 from ophyd_async.core import DEFAULT_TIMEOUT
 from ophyd_async.epics.adcore import NDStatsIO
@@ -59,13 +60,17 @@ def ensure_shutter_state(
         whether to allow the plan to actuate the shutter if it is not in the
         desired state
     group : Hashable | None, optional
-        the Bluesky group to use for the actuation, if any
+        the Bluesky group to use for the actuation; a new one if not given, so
+        the wait doesn't also wait for moves made without a group, such as a
+        detector's acquisition that never ends
     wait : bool, default True
         whether to wait for the shutter to reach the desired state after actuation
     sleep_time : float, default 4.0
         the time to sleep to ensure the shutter has reached the desired state
     """
     shutters = shutter if isinstance(shutter, list) else [shutter]
+    if group is None:
+        group = short_uid("ensure-shutter-state")
 
     logger.info(
         f"Ensuring shutter(s) {', '.join(s.name for s in shutters)} are in the "
@@ -115,7 +120,9 @@ def ensure_shutter_open(
         whether to allow the plan to actuate the shutter if it is not in the
         desired state
     group : Hashable | None, optional
-        the Bluesky group to use for the actuation, if any
+        the Bluesky group to use for the actuation; a new one if not given, so
+        the wait doesn't also wait for moves made without a group, such as a
+        detector's acquisition that never ends
     wait : bool, default True
         whether to wait for the shutter to reach the desired state after actuation
     sleep_time : float, default 4.0
@@ -148,7 +155,9 @@ def ensure_shutter_closed(
         whether to allow the plan to actuate the shutter if it is not in the
         desired state
     group : Hashable | None, optional
-        the Bluesky group to use for the actuation, if any
+        the Bluesky group to use for the actuation; a new one if not given, so
+        the wait doesn't also wait for moves made without a group, such as a
+        detector's acquisition that never ends
     wait : bool, default True
             whether to wait for the shutter to reach the desired state after actuation
     sleep_time : float, default 4.0

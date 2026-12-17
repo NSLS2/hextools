@@ -40,7 +40,7 @@ def test_frames_reach_viewers_through_push_frame():
     frame = np.zeros((2, 3))
 
     QtTabbedDetectorsWidget._on_frame(
-        SimpleNamespace(_viewers_by_name={"germ": [viewer]}),  # type: ignore
+        SimpleNamespace(_viewers_by_name={"germ": [viewer]}, _latest_frames={}),  # type: ignore
         "germ",
         frame,
     )

@@ -293,3 +293,14 @@ def test_preview_starts_acquiring_without_a_timeout(kinetix, RE):
         assert time.monotonic() < deadline, "not acquiring"
         time.sleep(0.02)
     _set(driver.acquire, False)
+
+
+def test_an_initial_image_is_published_before_acquiring(kinetix):
+    mock = _mock(kinetix)
+
+    call_in_bluesky_event_loop(mock.publish_initial_image(kinetix))
+
+    image = np.asarray(call_in_bluesky_event_loop(kinetix.pva.image.get_value()))
+    assert image.shape == (_SIZE, _SIZE)
+    assert not call_in_bluesky_event_loop(kinetix.driver.acquire.get_value())
+    assert call_in_bluesky_event_loop(kinetix.driver.array_counter.get_value()) == 0

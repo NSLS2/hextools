@@ -184,10 +184,6 @@ class KinetixDetectorMock(ShutterSlitAwareDetectorMock[KinetixDetector]):
             hdf = _get_mock(hdf_io, HDF5WriterMock)
         except (AttributeError, TypeError):
             hdf = None
-        try:
-            pva: NDPluginPvaIO | None = device.get_plugin("pva", NDPluginPvaIO)
-        except (AttributeError, TypeError):
-            pva = None
 
         # Set default signal values. Writable ones are put, so their setpoints
         # match their readbacks, as an IOC's do (and plans restore setpoints).
@@ -235,8 +231,7 @@ class KinetixDetectorMock(ShutterSlitAwareDetectorMock[KinetixDetector]):
                     )
                     if hdf is not None:
                         await hdf.process(frame)
-                    if pva is not None:
-                        set_mock_value(pva.image, frame)
+                    await self.publish_image(device, frame)
                     taken += 1
                     counter = await driver.array_counter.get_value()
                     set_mock_value(driver.array_counter, counter + 1)

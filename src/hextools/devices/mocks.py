@@ -126,6 +126,23 @@ class ShutterSlitAwareDetectorMock(DeviceMock[DetectorT], ABC):
     async def generate_image(self, device: DetectorT) -> np.ndarray:
         """Return the image ``device`` would take now."""
 
+    async def publish_image(self, device: DetectorT, frame: np.ndarray) -> None:
+        """Serve ``frame`` to live viewers, as ``device``'s PVA plugin would.
+
+        Nothing is served without a PVA plugin, as ``pva``.
+        """
+        pva = getattr(device, "pva", None)
+        image = getattr(pva, "image", None)
+        if isinstance(image, SignalR):
+            set_mock_value(image, frame)
+
+    async def publish_initial_image(self, device: DetectorT) -> None:
+        """Serve the image ``device`` would take now, before any acquisition.
+
+        So live viewers show the scene from the start rather than nothing.
+        """
+        await self.publish_image(device, await self.generate_image(device))
+
 
 def create_directories(path: Path, depth: int) -> bool:
     """Create ``path``'s directories as areaDetector's ``CreateDirectory`` allows.
@@ -629,6 +646,8 @@ def setup_mock_devices(
        center and misaligned, for the alignment to find.
     3. The Perkin Elmer sees diffraction through both shutters and
        ``beam_slits``, and acquires continuously, as the real one always does.
+    4. Every Kinetix and the Perkin Elmer publish an image of their scene, so
+       live viewers show it before anything is acquired.
     """
     from bluesky.run_engine import call_in_bluesky_event_loop
 
@@ -673,6 +692,18 @@ def setup_mock_devices(
             )
         )
 
+    # Live viewers show each detector's scene before it acquires anything.
+    async def publish_initial_images() -> None:
+        await asyncio.gather(
+            *(
+                _get_mock(detector, ShutterSlitAwareDetectorMock).publish_initial_image(
+                    detector
+                )
+                for detector in (*kinetixes, perkin_elmer)
+            )
+        )
+
+    call_in_bluesky_event_loop(publish_initial_images())
     _start_acquiring(perkin_elmer)
 
 

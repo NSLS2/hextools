@@ -33,6 +33,7 @@ from qtpy.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QMainWindow,
+    QMenuBar,
     QMessageBox,
     QStatusBar,
     QTabWidget,
@@ -44,8 +45,10 @@ from tiled.structures.core import Spec
 from hextools.catalog.model import PlanDescription
 from hextools.gui._client_signals import QtRunEngineState
 from hextools.gui._theme import apply_bnl_theme, saved_theme
+from hextools.gui.about import QtAboutDialog
 from hextools.gui.available_devices import QtAvailableDevices
 from hextools.gui.device_progress_viewer import QtReWaitingHookMonitor
+from hextools.gui.logo import bnl_logo
 from hextools.gui.misc import QtTabbedDetectorsWidget, QtWeatherWidget
 from hextools.gui.plan_form_widget import QtPlanFormWidget
 from hextools.gui.plan_status import (
@@ -469,6 +472,17 @@ def default_proposal_client(re_client: RunEngineClient) -> ProposalClient:
     return MockProposalClient() if re_client.mock else NSLS2ProposalClient("HEX")
 
 
+def about_dialog(parent: QWidget | None = None) -> QtAboutDialog:
+    """Return the About dialog: hextools' description and versions, and BNL logo."""
+    return QtAboutDialog(
+        "HEX Data Acquisition",
+        "hextools",
+        ("bluesky", "ophyd-async", "tiled", "bluesky-tiled-plugins"),
+        logo=bnl_logo(height=64),
+        parent=parent,
+    )
+
+
 class QtTabbedTechniqueSelector(QWidget):
     """Container with shared RE controls, technique tabs, and progress bars.
 
@@ -701,7 +715,6 @@ class QtDataAcquisitionWindow:
 
     def _build_menus(self):
         menu_bar = self._qt_window.menuBar()
-
         self.file_menu = menu_bar.addMenu("&File")
         change_proposal = self.file_menu.addAction("Change Proposal…")
         change_proposal.triggered.connect(self.qt_widget.proposal_info.change_proposal)
@@ -724,6 +737,22 @@ class QtDataAcquisitionWindow:
 
         self.help_menu = menu_bar.addMenu("&Help")
         self.help_menu.addAction("About", self._on_about)
+        self._add_logo(menu_bar)
+
+    def _add_logo(self, menu_bar: QMenuBar) -> None:
+        """Put the BNL logo at the menu bar's right, white on its teal.
+
+        As tall as the bar's items, which the menus set, so the bar keeps its
+        height. Parented to the bar: setCornerWidget doesn't take ownership,
+        so it would be deleted with its Python wrapper.
+        """
+        # The bar's height less its stylesheet padding, 2 px above and below.
+        height = max(menu_bar.sizeHint().height() - 4, 16)
+        logo = bnl_logo(height=height, on_accent=True, parent=menu_bar)
+        logo.setContentsMargins(0, 0, 8, 0)
+        menu_bar.setCornerWidget(logo, Qt.Corner.TopRightCorner)
+        # A corner widget set once the menu bar exists isn't shown by itself.
+        logo.show()
 
     def _on_show_beamline_status(self):
         if self._beamline_status is None:
@@ -777,32 +806,7 @@ class QtDataAcquisitionWindow:
         self._tomo_setup = None
 
     def _on_about(self):
-        import platform
-        from importlib.metadata import PackageNotFoundError, version
-
-        rows = [
-            f"<tr><td><b>python</b></td><td>&nbsp;&nbsp;{platform.python_version()}</td></tr>"
-        ]
-        for package in (
-            "hextools",
-            "bluesky",
-            "ophyd-async",
-            "tiled",
-            "bluesky-tiled-plugins",
-        ):
-            try:
-                ver = version(package)
-            except PackageNotFoundError:
-                ver = "not installed"
-            rows.append(f"<tr><td><b>{package}</b></td><td>&nbsp;&nbsp;{ver}</td></tr>")
-        box = QMessageBox(
-            QMessageBox.Icon.Information,
-            "About HEX Data Acquisition",
-            f"<h3>HEX Data Acquisition</h3><table>{''.join(rows)}</table>",
-            QMessageBox.StandardButton.Ok,
-            self._qt_window,
-        )
-        box.exec()
+        about_dialog(self._qt_window).exec()
 
     def _on_save_history_as(self):
         path, _ = QFileDialog.getSaveFileName(
