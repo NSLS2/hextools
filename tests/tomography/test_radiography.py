@@ -168,7 +168,7 @@ async def test_external_trigger_radiograph_is_paced_by_the_panda(
         docs.setdefault(name, []).append(doc)
 
     messages: list[Msg] = []
-    RE.msg_hook = messages.append
+    RE.msg_hook = messages.append  # type: ignore
 
     RE(
         take_radiograph(
@@ -260,7 +260,7 @@ async def test_external_trigger_failure_closes_run_and_cleans_up(
                 photon_shutter=photon_shutter,
                 panda=panda,
             ),
-            cache_docs,
+            cache_docs,  # type: ignore
         )
 
     assert len(docs["stop"]) == 1

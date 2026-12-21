@@ -68,6 +68,7 @@ def test_radiography_export_writes_links_baseline_and_metadata(
         catalog.__getitem__.assert_called_once_with(lookup)
     with h5py.File(export_dir / "scan_00042.nxs", "r") as output:
         data = output["entry/data"]
+        assert isinstance(data, h5py.Group)
         expected_names = {"data"} if len(det_names) == 1 else set(det_names)
         assert set(data) == expected_names | {"angle"}
         for name, (relpath, dataset, _) in primary.items():
@@ -75,8 +76,12 @@ def test_radiography_export_writes_links_baseline_and_metadata(
             link = data.get(link_name, getlink=True)
             assert isinstance(link, h5py.ExternalLink)
             assert (link.filename, link.path) == (relpath, dataset)
-            assert data[link_name][...].tolist() == [1, 2, 3]
-        assert output["baseline/motor"][...].tolist() == [1.0, 2.0]
+            linked = data[link_name]
+            assert isinstance(linked, h5py.Dataset)
+            assert linked[...].tolist() == [1, 2, 3]
+        motor = output["baseline/motor"]
+        assert isinstance(motor, h5py.Dataset)
+        assert motor[...].tolist() == [1.0, 2.0]
     metadata = json.loads((export_dir / "scan_00042.json").read_text())
     assert metadata == {"run": {"start": run.start}}
 
