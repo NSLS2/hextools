@@ -60,12 +60,9 @@ cmd = "queue-monitor --http-server-uri https://xf27id1-hex-qs1.nsls2.bnl.gov:443
 default-environment = "terminal"
 
 [feature.terminal.tasks.start]
-cmd = "unset SESSION_MANAGER PYTHONPATH PYTHONUSERBASE && MPLBACKEND=qtagg ipython -i src/hextools/profiles/{{ profile }}.py"
-args = [
-  { arg = "mock", default = "false", choices = ["true", "false"] },
-  { arg = "profile", default = "collection" },
-]
-env = { HEXTOOLS_RUNNING_IN_CI = "{% if mock == 'true' %}YES{% endif %}" }
+# BS_PROFILE picks the profile in src/hextools/profiles/ (default: collection).
+# Extra arguments, e.g. `--mock`, are forwarded to the profile.
+cmd = "test -n \"$BS_PROFILE\" || export BS_PROFILE=collection && unset SESSION_MANAGER PYTHONPATH PYTHONUSERBASE && MPLBACKEND=qtagg ipython -i src/hextools/profiles/$BS_PROFILE.py --"
 default-environment = "terminal"
 
 [feature.py311.dependencies]
@@ -101,9 +98,8 @@ greenlet = ">=3.5.6,<4"
 # tiled-server). Sets its own env because task env does not propagate through
 # `depends-on`.
 [feature.dev.tasks.start-mock]
-cmd = "unset SESSION_MANAGER PYTHONPATH PYTHONUSERBASE && MPLBACKEND=qtagg ipython -i src/hextools/profiles/{{ profile }}.py"
-args = [{ arg = "profile", default = "collection" }]
-env = { HEXTOOLS_RUNNING_IN_CI = "YES", BEAMLINE_ACRONYM = "HEX" }
+cmd = "test -n \"$BS_PROFILE\" || export BS_PROFILE=collection && unset SESSION_MANAGER PYTHONPATH PYTHONUSERBASE && MPLBACKEND=qtagg ipython -i src/hextools/profiles/$BS_PROFILE.py -- --mock"
+env = { BEAMLINE_ACRONYM = "HEX" }
 default-environment = "dev"
 
 [feature.dev.tasks.hex-gui-mock]

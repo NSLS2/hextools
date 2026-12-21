@@ -82,7 +82,8 @@ new interpreter cannot establish what an already-exiting process could see.
 
 Every entry point can run without beamline hardware. Mock mode is switched on
 by the `HEXTOOLS_RUNNING_IN_CI` environment variable (set for you by the
-`start-mock` and `hex-gui-mock` tasks, or by `--mock`). In mock mode:
+`start-mock` and `hex-gui-mock` tasks), or by `--mock` (`pixi run -e dev start --mock`,
+`python -m hextools.gui --mock`). In mock mode:
 
 - devices connect with ophyd-async's mock backends instead of EPICS;
 - the RunEngine metadata is an in-memory dictionary holding a mock proposal

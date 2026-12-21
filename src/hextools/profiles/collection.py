@@ -1,5 +1,6 @@
 """Bluesky profile for the 27-ID-1 HEX beamline at NSLS-II."""
 
+import argparse
 import os
 from pathlib import (
     Path,  # noqa: F401 - operator namespace
@@ -71,7 +72,18 @@ from hextools.utils import (
 from hextools.utils.path_providers import mock_path_provider
 from hextools.xrd import *
 
-# TODO: Enable mock customization via flags once
+# `pixi run start --mock` passes --mock here: simulated devices and a local Tiled
+# server, the same as HEXTOOLS_RUNNING_IN_CI=YES.
+_parser = argparse.ArgumentParser("Collection profile for hextools.")
+_parser.add_argument(
+    "--mock",
+    action="store_true",
+    help="Run the profile with simulated devices and a local Tiled server.",
+)
+if _parser.parse_known_args()[0].mock:
+    os.environ["HEXTOOLS_RUNNING_IN_CI"] = "YES"
+
+# TODO: Enable finer mock customization via flags once
 # https://github.com/bluesky/ophyd-async/pull/1446 is merged
 # parser = argparse.ArgumentParser(description="HEX Tools Collection Profile")
 # parser.add_argument(
