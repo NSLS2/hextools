@@ -34,7 +34,12 @@ def test_radiography_export_writes_links_baseline_and_metadata(
     tmp_path, monkeypatch, lookup, det_names
 ):
     run = MagicMock(spec=BlueskyRunV3)
-    run.start = {"data_session": "pass-123", "cycle": "2026-3", "scan_id": 42}
+    run.start = {
+        "data_session": "pass-123",
+        "cycle": "2026-3",
+        "scan_id": 42,
+        "detectors": det_names,
+    }
     run.metadata = {"start": run.start}
     run.__iter__.return_value = iter(())
     run.__contains__.side_effect = lambda name: name == "baseline"
@@ -84,6 +89,27 @@ def test_radiography_export_writes_links_baseline_and_metadata(
         assert motor[...].tolist() == [1.0, 2.0]
     metadata = json.loads((export_dir / "scan_00042.json").read_text())
     assert metadata == {"run": {"start": run.start}}
+
+
+def test_radiography_export_refuses_a_detector_without_hdf5_data(tmp_path, monkeypatch):
+    # A Perkin Elmer left saving TIFF has no HDF5 dataset to link to.
+    run = MagicMock(spec=BlueskyRunV3)
+    run.start = {
+        "data_session": "pass-123",
+        "cycle": "2026-3",
+        "scan_id": 42,
+        "detectors": ["camera", "perkin_elmer"],
+    }
+    export_dir = tmp_path / "scan_00042"
+    monkeypatch.setattr(tomo_exporters, "Path", MagicMock(return_value=export_dir))
+    primary = {"camera": ("../frames.h5", "/camera", 3)}
+    monkeypatch.setattr(
+        tomo_exporters, "find_hdf_datasets", MagicMock(return_value=primary)
+    )
+
+    with pytest.raises(ValueError, match="perkin_elmer"):
+        export_radiography_to_h5(run)
+    assert not export_dir.exists()
 
 
 def test_radiography_export_rejects_an_unresolved_run():

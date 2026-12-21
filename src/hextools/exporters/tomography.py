@@ -323,9 +323,17 @@ def export_radiography_to_h5(
     scan_id_dir_path = Path(
         f"/nsls2/data/hex/proposals/{cycle}/{proposal}/tomography/radiograph/scan_{scan_id:05}"
     )
+    primary = find_hdf_datasets(run, "primary", scan_id_dir_path)
+    # find_hdf_datasets skips non-HDF5 data (e.g. a detector saving TIFF), which
+    # would leave its images out of the export without an error.
+    detectors = run_start.get("detectors", [])
+    if not isinstance(detectors, list):
+        raise ValueError(f"Expected a list of detectors, got {detectors!r}")
+    missing = sorted(str(name) for name in detectors if name not in primary)
+    if missing:
+        raise ValueError(f"No HDF5 dataset for radiography detector(s) {missing!r}")
     scan_id_dir_path.mkdir(parents=True, exist_ok=True)
 
-    primary = find_hdf_datasets(run, "primary", scan_id_dir_path)
     det_names = [name for name, (_, _, ndim) in primary.items() if ndim >= 3]
     single_det = len(det_names) == 1
     logger.info(f"Exporting radiography scan {scan_id} with detectors {det_names}")
