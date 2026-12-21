@@ -118,7 +118,7 @@ def edxd_scan(
     time_between_iterations: float = 0.0,
     description: str | None = None,
     save_as_tiff: bool = True,
-    reset_position: bool = True,
+    return_to_initial_position: bool = True,
     use_shutter: bool = True,
     germ: GeRMDetector | None = None,
     fe_shutter: Shutter | None = None,
@@ -146,11 +146,12 @@ def edxd_scan(
         A description for the scan, if any.
     save_as_tiff : bool, default True
         Save as TIFF by default; False selects HDF5.
-    reset_position : bool, default True
-        Restore the pre-scan motor position on completion, failure or abort.
-        A pause does not restore the position. False leaves the final position.
+    return_to_initial_position : bool, default True
+        Move the motor back to its pre-scan position on completion, failure or
+        abort. A pause does not move it. False leaves the final position.
     use_shutter : bool, default True
-        Whether to use the shutters during the scan.
+        Open both shutters before the scan and close the photon shutter after
+        it. The front-end shutter is left as it is.
     germ : GeRMDetector | None, optional
         The GeRM detector device. If None, will pull from global namespace.
     fe_shutter : Shutter | None, optional
@@ -161,7 +162,9 @@ def edxd_scan(
     fe_shutter = ensure_available(Shutter, fe_shutter=fe_shutter)
     photon_shutter = ensure_available(Shutter, photon_shutter=photon_shutter)
     germ = ensure_available(GeRMDetector, germ=germ)
-    initial_position = (yield from bps.rd(motor)) if reset_position else None
+    initial_position = (
+        (yield from bps.rd(motor)) if return_to_initial_position else None
+    )
 
     def _body():
         if use_shutter:
@@ -186,10 +189,9 @@ def edxd_scan(
     def _cleanup():
         try:
             if use_shutter:
-                yield from ensure_shutter_closed(fe_shutter)
                 yield from ensure_shutter_closed(photon_shutter)
         finally:
-            if reset_position:
+            if return_to_initial_position:
                 yield from bps.mv(motor, initial_position)
 
     return (
@@ -213,7 +215,7 @@ def edxd_custom_pos_list_grid(
     time_between_iterations: float = 0.0,
     save_as_tiff: bool = True,
     use_shutter: bool = True,
-    reset_positions: bool = True,
+    return_to_initial_position: bool = True,
     description: str | None = None,
     germ: GeRMDetector | None = None,
     fe_shutter: Shutter | None = None,
@@ -223,9 +225,9 @@ def edxd_custom_pos_list_grid(
 
     Each iteration runs the whole grid: one run per outer position, each linked
     to that iteration's first run by ``initial_scan_uid``. As in
-    :func:`edxd_scan`, every iteration opens and closes the shutters and resets
-    the positions, so the wait between iterations is spent with the shutters
-    closed.
+    :func:`edxd_scan`, every iteration opens the shutters, closes the photon
+    shutter and returns the motors to their initial positions, so the wait
+    between iterations is spent with the photon shutter closed.
 
     Parameters
     ----------
@@ -266,7 +268,7 @@ def edxd_custom_pos_list_grid(
         germ.save_as_hdf()
 
     @bpp.reset_positions_decorator(
-        [outer_motor, inner_motor] if reset_positions else []
+        [outer_motor, inner_motor] if return_to_initial_position else []
     )
     def _body():
         if use_shutter:
@@ -295,7 +297,6 @@ def edxd_custom_pos_list_grid(
 
     def _cleanup():
         if use_shutter:
-            yield from ensure_shutter_closed(fe_shutter)
             yield from ensure_shutter_closed(photon_shutter)
 
     return (
@@ -318,8 +319,10 @@ def edxd_grid_scan(
     inner_num_points: int,
     count_time: float,
     snake: bool = False,
+    num_iterations: int = 1,
+    time_between_iterations: float = 0.0,
     use_shutter: bool = True,
-    reset_position: bool = True,
+    return_to_initial_position: bool = True,
     description: str | None = None,
     germ: GeRMDetector | None = None,
     fe_shutter: Shutter | None = None,
@@ -349,11 +352,18 @@ def edxd_grid_scan(
         The acquisition time at each grid point.
     snake : bool, default False
         Whether to perform the scan in a snake pattern.
+    num_iterations : int, default 1
+        The number of times to run the whole grid. Each iteration starts again
+        at the first grid point.
+    time_between_iterations : float, default 0.0
+        The time to wait between iterations, with the photon shutter closed.
     use_shutter : bool, default True
-        Whether to use the shutters during the scan.
-    reset_position : bool, default True
-        Restore both pre-scan motor positions on completion, failure or abort.
-        A pause does not restore positions. False leaves the final positions.
+        Open both shutters before the scan and close the photon shutter after
+        it. The front-end shutter is left as it is.
+    return_to_initial_position : bool, default True
+        Move both motors back to their pre-scan positions after each iteration,
+        failure or abort. A pause does not move them. False leaves the final
+        positions.
     description : str | None, optional
         A description for the scan, if any.
     germ : GeRMDetector | None, optional
@@ -368,7 +378,9 @@ def edxd_grid_scan(
     germ = ensure_available(GeRMDetector, germ=germ)
     germ.save_as_hdf()
 
-    @bpp.reset_positions_decorator([outer_motor, inner_motor] if reset_position else [])
+    @bpp.reset_positions_decorator(
+        [outer_motor, inner_motor] if return_to_initial_position else []
+    )
     def _body():
         if use_shutter:
             yield from ensure_shutter_open(fe_shutter, allow_actuation=True)
@@ -398,10 +410,15 @@ def edxd_grid_scan(
 
     def _cleanup():
         if use_shutter:
-            yield from ensure_shutter_closed(fe_shutter)
             yield from ensure_shutter_closed(photon_shutter)
 
-    return (yield from finalize_wrapper(_body(), _cleanup()))
+    return (
+        yield from bps.repeat(
+            lambda: finalize_wrapper(_body(), _cleanup()),
+            num=num_iterations,
+            delay=time_between_iterations,
+        )
+    )
 
 
 def edxd_2theta_tilt(

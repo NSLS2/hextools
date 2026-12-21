@@ -112,9 +112,12 @@ GeRM's stats-data lifecycle enables `stats1.enable_callbacks` and
 them disabled. This applies to direct detector triggers as well as EDXD plans
 and does not change the detector's file format or data keys.
 
-By default, 1D/grid/custom-grid scans restore their **pre-scan** motor positions
-on success, failure and RunEngine abort, not the first scan point.
-`reset_position=False` (or `reset_positions=False` for the custom grid) opts out.
+By default, 1D/grid/custom-grid scans return their motors to their **pre-scan**
+positions on success, failure and RunEngine abort, not the first scan point.
+**Return To Initial Position** (`return_to_initial_position=False`) opts out.
+The scans open both shutters and, at the end, close only the photon shutter: the
+front-end shutter is left as it is. The grid scan and custom grid repeat
+`num_iterations` times, each iteration starting again at the first point.
 Calibration restores its initial sample-tower Z1 position and velocity.
 Pausing leaves a scan at its interrupted position until resumed or terminated;
 intentional moves such as the 2θ tilt are not scans and retain their targets.

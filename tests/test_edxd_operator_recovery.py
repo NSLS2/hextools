@@ -24,14 +24,22 @@ def _plan(kind, germ, stage, shutters, tower, *, reset=True):
     if kind == "count":
         return edxd_count(0.02, germ=germ)
     if kind == "scan":
-        return edxd_scan(x, 0, 1, 2, 0.02, reset_position=reset, **common)
+        return edxd_scan(x, 0, 1, 2, 0.02, return_to_initial_position=reset, **common)
     if kind == "grid":
         return edxd_grid_scan(
-            x, 0, 1, 2, y, 0, 1, 2, 0.02, reset_position=reset, **common
+            x, 0, 1, 2, y, 0, 1, 2, 0.02, return_to_initial_position=reset, **common
         )
     if kind == "custom":
         return edxd_custom_pos_list_grid(
-            x, [0, 1], y, [0], [1], [2], 0.02, reset_positions=reset, **common
+            x,
+            [0, 1],
+            y,
+            [0],
+            [1],
+            [2],
+            0.02,
+            return_to_initial_position=reset,
+            **common,
         )
     return edxd_calib_scan(0, 1, count_time=0.1, **common, sample_tower=tower)
 
