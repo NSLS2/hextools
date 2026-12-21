@@ -338,6 +338,29 @@ async def test_edxd_grid_scan(
     assert await y.user_readback.get_value() == pytest.approx(0)
 
 
+async def test_edxd_grid_scan_keeps_snake_as_the_tenth_positional_argument(
+    RE: RunEngine,
+    germ: GeRMDetector,
+    stage: tuple[AsyncEpicsMotor, AsyncEpicsMotor],
+    two_shutters: tuple[Shutter, Shutter],
+):
+    x, y = stage
+    fe_shutter, photon_shutter = two_shutters
+
+    # Positional, as an existing script may call it: the tenth argument is snake.
+    docs, _ = _run(
+        RE,
+        edxd_grid_scan(
+            x, 0, 1, 2, y, 0, 2, 3, 0.02, True,
+            germ=germ, fe_shutter=fe_shutter, photon_shutter=photon_shutter,
+        ),
+    )  # fmt: skip
+
+    positions = [(e["data"]["x"], e["data"]["y"]) for e in docs["event"]]
+    snaked = [(0, 0), (0, 1), (0, 2), (1, 2), (1, 1), (1, 0)]
+    assert positions == [pytest.approx(p) for p in snaked]
+
+
 async def test_edxd_grid_scan_repeats_from_the_first_point(
     RE: RunEngine,
     germ: GeRMDetector,

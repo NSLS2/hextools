@@ -318,9 +318,9 @@ def edxd_grid_scan(
     inner_stop: float,
     inner_num_points: int,
     count_time: float,
+    snake: bool = False,
     num_iterations: int = 1,
     time_between_iterations: float = 0.0,
-    snake: bool = False,
     use_shutter: bool = True,
     return_to_initial_position: bool = True,
     description: str | None = None,
@@ -350,13 +350,13 @@ def edxd_grid_scan(
         The number of points for the inner motor.
     count_time : float
         The acquisition time at each grid point.
+    snake : bool, default False
+        Whether to perform the scan in a snake pattern.
     num_iterations : int, default 1
         The number of times to run the whole grid. Each iteration starts again
         at the first grid point.
     time_between_iterations : float, default 0.0
         The time to wait between iterations, with the photon shutter closed.
-    snake : bool, default False
-        Whether to perform the scan in a snake pattern.
     use_shutter : bool, default True
         Open both shutters before the scan and close the photon shutter after
         it. The front-end shutter is left as it is.
