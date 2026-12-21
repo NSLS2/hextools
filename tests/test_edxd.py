@@ -115,6 +115,12 @@ async def _assert_closed(*shutters: Shutter) -> None:
         assert await shutter.status.get_value() == ShutterStatus.CLOSED
 
 
+async def _assert_only_photon_closed(fe_shutter: Shutter, photon_shutter: Shutter):
+    """EDXD plans close the photon shutter and leave the front-end shutter as it is."""
+    await _assert_closed(photon_shutter)
+    assert await fe_shutter.status.get_value() == ShutterStatus.OPEN
+
+
 def _shutters_opened_before_first_count(
     messages: list[Msg], *shutters: Shutter
 ) -> bool:
@@ -237,8 +243,8 @@ async def test_edxd_scan(
     assert await germ.driver.acquire_time.get_value() == 0.02
 
     assert _shutters_opened_before_first_count(messages, fe_shutter, photon_shutter)
-    await _assert_closed(fe_shutter, photon_shutter)
-    # reset_position restores the pre-scan position (zero in this fixture).
+    await _assert_only_photon_closed(fe_shutter, photon_shutter)
+    # return_to_initial_position restores the pre-scan position (zero in this fixture).
     assert await x.user_readback.get_value() == pytest.approx(0)
 
 
@@ -261,7 +267,7 @@ async def test_edxd_scan_repeats_without_shutters_or_reset(
             num_iterations=2,
             time_between_iterations=60.0,
             use_shutter=False,
-            reset_position=False,
+            return_to_initial_position=False,
             germ=germ,
             fe_shutter=fe_shutter,
             photon_shutter=photon_shutter,
@@ -327,9 +333,47 @@ async def test_edxd_grid_scan(
     positions = [(e["data"]["x"], e["data"]["y"]) for e in docs["event"]]
     assert positions == [pytest.approx(p) for p in expected]
     assert {r["mimetype"] for r in docs["stream_resource"]} == {HDF5}
-    await _assert_closed(fe_shutter, photon_shutter)
+    await _assert_only_photon_closed(fe_shutter, photon_shutter)
     assert await x.user_readback.get_value() == pytest.approx(0)
     assert await y.user_readback.get_value() == pytest.approx(0)
+
+
+async def test_edxd_grid_scan_repeats_from_the_first_point(
+    RE: RunEngine,
+    germ: GeRMDetector,
+    stage: tuple[AsyncEpicsMotor, AsyncEpicsMotor],
+    two_shutters: tuple[Shutter, Shutter],
+):
+    x, y = stage
+    fe_shutter, photon_shutter = two_shutters
+    for motor, position in ((x, 5.0), (y, -1.0)):
+        set_mock_value(motor.user_setpoint, position)
+        set_mock_value(motor.user_readback, position)
+
+    docs, _ = _run(
+        RE,
+        edxd_grid_scan(
+            x, 0, 1, 2,
+            y, 0, 2, 3,
+            0.02,
+            num_iterations=2,
+            time_between_iterations=60.0,
+            snake=True,
+            germ=germ,
+            fe_shutter=fe_shutter,
+            photon_shutter=photon_shutter,
+        ),
+    )  # fmt: skip
+
+    # One run per iteration, and every iteration starts again at the first
+    # point: the second does not carry on in reverse from where the first ended.
+    one_grid = [(0, 0), (0, 1), (0, 2), (1, 2), (1, 1), (1, 0)]
+    assert len(docs["start"]) == 2
+    positions = [(e["data"]["x"], e["data"]["y"]) for e in docs["event"]]
+    assert positions == [pytest.approx(p) for p in one_grid * 2]
+    await _assert_only_photon_closed(fe_shutter, photon_shutter)
+    assert await x.user_readback.get_value() == pytest.approx(5.0)
+    assert await y.user_readback.get_value() == pytest.approx(-1.0)
 
 
 async def test_edxd_grid_scan_without_reset_stays_at_last_point(
@@ -347,7 +391,7 @@ async def test_edxd_grid_scan_without_reset_stays_at_last_point(
             x, 0, 1, 2,
             y, 0, 2, 3,
             0.02,
-            reset_position=False,
+            return_to_initial_position=False,
             use_shutter=False,
             germ=germ,
             fe_shutter=fe_shutter,
@@ -407,7 +451,7 @@ async def test_edxd_custom_pos_list_grid(
         assert [e["data"]["y"] for e in events] == pytest.approx([0, 0.5, 1])
     assert {r["mimetype"] for r in docs["stream_resource"]} == {mimetype}
 
-    await _assert_closed(fe_shutter, photon_shutter)
+    await _assert_only_photon_closed(fe_shutter, photon_shutter)
     # both motors go back to where they were before the scan
     assert await x.user_readback.get_value() == pytest.approx(5.0)
     assert await y.user_readback.get_value() == pytest.approx(-1.0)
@@ -428,7 +472,7 @@ async def test_edxd_custom_pos_list_grid_per_position_ranges(
             x, [0.0, 1.0],
             y, [0.0, 10.0], [1.0, 12.0], [2, 3],
             0.02,
-            reset_positions=False,
+            return_to_initial_position=False,
             use_shutter=False,
             germ=germ,
             fe_shutter=fe_shutter,
@@ -465,7 +509,7 @@ def test_edxd_custom_pos_list_grid_rejects_mismatched_ranges(
     assert not get_mock_put(x.user_setpoint).called
 
 
-async def test_edxd_custom_pos_list_grid_repeats_with_shutters_closed_between(
+async def test_edxd_custom_pos_list_grid_repeats_with_photon_shutter_closed_between(
     RE: RunEngine,
     germ: GeRMDetector,
     stage: tuple[AsyncEpicsMotor, AsyncEpicsMotor],
@@ -504,8 +548,9 @@ async def test_edxd_custom_pos_list_grid_repeats_with_shutters_closed_between(
     assert starts[3]["initial_scan_uid"] == starts[2]["uid"]
     assert [len(events) for events in _events_by_run(docs)] == [3, 3, 3, 3]
 
-    # Between the iterations: the shutters close, the plan waits, and then
-    # (bps.repeat's checkpoint starts the next iteration) they open again.
+    # Between the iterations: the photon shutter closes, the plan waits, and then
+    # (bps.repeat's checkpoint starts the next iteration) it opens again. The
+    # front-end shutter stays open throughout.
     # _run shortens long sleeps to 0 before the hook sees them, so the pause's
     # requested length comes from ``sleeps``. As in edxd_scan, bps.repeat counts
     # time_between_iterations from the start of one iteration to the start of the
@@ -529,15 +574,15 @@ async def test_edxd_custom_pos_list_grid_repeats_with_shutters_closed_between(
     checkpoint = next(i for i, m in enumerate(between) if m.command == "checkpoint")
     before, after = between[:checkpoint], between[checkpoint:]
     closed = _shutter_sets(before, False)
-    assert {before[i].obj for i in closed} == set(shutters)
+    assert {before[i].obj for i in closed} == {photon_shutter}
     assert not _shutter_sets(before, True)
-    assert before[-1].command == "sleep", "no pause after the shutters closed"
-    assert {after[i].obj for i in _shutter_sets(after, True)} == set(shutters)
+    assert before[-1].command == "sleep", "no pause after the photon shutter closed"
+    assert {after[i].obj for i in _shutter_sets(after, True)} == {photon_shutter}
     pauses = [s for s in sleeps if s != 4.0]
     assert pauses
     assert all(0 < s < 60.0 for s in pauses)
 
-    await _assert_closed(fe_shutter, photon_shutter)
+    await _assert_only_photon_closed(fe_shutter, photon_shutter)
     assert await x.user_readback.get_value() == pytest.approx(5.0)
     assert await y.user_readback.get_value() == pytest.approx(-1.0)
 
