@@ -12,9 +12,10 @@ pixi run start          # real hardware
 pixi run start-mock     # simulated devices, local Tiled server
 ```
 
-`start` accepts two arguments: `mock` (`true`/`false`) and `profile` (the name
-of a file in `src/hextools/profiles/`, default `collection`), e.g.
-`pixi run start true collection`.
+`start` runs the profile named by `BS_PROFILE` (a file in `src/hextools/profiles/`,
+default `collection`) and forwards extra arguments to it, e.g.
+`pixi run -e dev start --mock` (mock mode needs the `dev` environment, which is
+what `start-mock` does). CI loads every profile this way.
 
 On startup the profile prints the package versions, the active proposal and a
 connection report for every device:

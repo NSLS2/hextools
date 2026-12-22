@@ -124,3 +124,70 @@ jobs:
       #     files: coverage.xml
       #     fail_ci_if_error: true
       #     token: ${{ secrets.CODECOV_TOKEN }}
+
+  # From nsls2-tools-template (#22, #23): load every profile in src/hextools/profiles/
+  # in mock mode, so a dependency update that breaks the profile fails the PR.
+  discover-profiles:
+    name: Discover Profiles
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      profiles: ${{ steps.discover.outputs.profiles }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: List profiles
+        id: discover
+        run: |
+          shopt -s nullglob
+          profiles=()
+          for path in src/*/profiles/*.py; do
+            name="$(basename "$path" .py)"
+            [[ "$name" == __init__ ]] || profiles+=("$name")
+          done
+          echo "profiles=$(jq -cn '$ARGS.positional' --args "${profiles[@]}")" >> "$GITHUB_OUTPUT"
+
+  profiles:
+    name: Load Profile (${{ matrix.profile }})
+    needs: discover-profiles
+    if: needs.discover-profiles.outputs.profiles != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: ${{ fromJSON(needs.discover-profiles.outputs.profiles) }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Install Qt system libraries
+        run: sudo apt-get update && sudo apt-get install -y libegl1 libgl1 libxkbcommon0 libfontconfig1 libdbus-1-3
+
+      - name: Setup Pixi
+        uses: prefix-dev/setup-pixi@a2b1eca0f9b4495ba9030adcc609deafd623ac5c  # v0.10.0
+        with:
+          pixi-version: v0.83.0
+          environments: dev
+          cache: false
+          frozen: true
+
+      - name: Load profile in mock mode
+        env:
+          BS_PROFILE: ${{ matrix.profile }}
+          BEAMLINE_ACRONYM: HEX
+          QT_QPA_PLATFORM: offscreen
+          # Stream output as it happens instead of in one block at exit
+          PYTHONUNBUFFERED: "1"
+        # `start` runs `ipython -i`, which reports profile errors but still exits 0, so
+        # the check fed to the interactive prompt exits 1 if the profile raised. It also
+        # ends the output with a newline; otherwise GitHub's log viewer can show the
+        # trailing prompt chunk twice.
+        run: |
+          echo 'import os, sys; failed = hasattr(sys, "last_value"); print("\nProfile failed to load" if failed else "\nProfile loaded successfully", flush=True); os._exit(int(failed))' \
+            | pixi run --as-is -e dev start --mock
