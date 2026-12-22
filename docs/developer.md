@@ -105,7 +105,10 @@ from ophyd_async.epics.adkinetix import KinetixDetector
 
 from hextools.motors import SampleTower
 from hextools.photon_delivery_system import Shutter
-from hextools.photon_delivery_system.shutter import ensure_shutter_closed, ensure_shutter_open
+from hextools.photon_delivery_system.shutter import (
+    ensure_shutter_closed,
+    ensure_shutter_open,
+)
 from hextools.utils import ensure_available
 
 
@@ -231,9 +234,19 @@ def test_height_survey_records_plan_name(RE: RunEngine, devices):
     docs = []
     RE.subscribe(lambda name, doc: docs.append((name, doc)))
 
-    RE(height_survey([], 0, 1, 3, exposure_time=0.01, use_shutter=False,
-                     sample_tower=sample_tower, fe_shutter=fe_shutter,
-                     photon_shutter=photon_shutter))
+    RE(
+        height_survey(
+            [],
+            0,
+            1,
+            3,
+            exposure_time=0.01,
+            use_shutter=False,
+            sample_tower=sample_tower,
+            fe_shutter=fe_shutter,
+            photon_shutter=photon_shutter,
+        )
+    )
 
     start = next(doc for name, doc in docs if name == "start")
     assert start["plan_name"] == "height_survey"
@@ -286,6 +299,7 @@ Import the plan at the top of `__main__.py` and add a tab to the technique's
 
 ```python
 from hextools.tomography.survey import height_survey
+
 ...
 plan_tabs.addTab(QtPlanWidget(re_client, tomo_flyscan), "Flyscan")
 plan_tabs.addTab(QtPlanWidget(re_client, height_survey), "Height Survey")
