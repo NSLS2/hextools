@@ -31,6 +31,7 @@ from hextools.detectors import (
     set_plugin_queue_sizes,
     set_proc_filter_type,
 )
+from hextools.detectors.utils import DEFAULT_FILTER_TYPE
 from hextools.motors import SampleTower
 from hextools.photon_delivery_system import Shutter
 from hextools.photon_delivery_system.shutter import (
@@ -159,7 +160,7 @@ def tomo_flyscan(
     exposure_time: float,
     acquire_period: float | None = None,
     images_to_average: int = 1,
-    filter_type: NDProcessFilterType = NDProcessFilterType.AVERAGE,
+    filter_type: NDProcessFilterType = DEFAULT_FILTER_TYPE,
     start: float = 0,
     stop: float = 180,
     use_shutter: bool = True,
@@ -384,7 +385,7 @@ def tomo_nd_step_scan(
     exposure_time: float,
     acquire_period: float | None = None,
     images_to_average: int = 1,
-    filter_type: NDProcessFilterType = NDProcessFilterType.AVERAGE,
+    filter_type: NDProcessFilterType = DEFAULT_FILTER_TYPE,
     start: float = 0,
     stop: float = 180,
     num_repeats: int = 1,
@@ -618,7 +619,7 @@ def tomo_flyscan_loop(
     exposure_time: float,
     acquire_period: float | None = None,
     images_to_average: int = 1,
-    filter_type: NDProcessFilterType = NDProcessFilterType.AVERAGE,
+    filter_type: NDProcessFilterType = DEFAULT_FILTER_TYPE,
     start: float = 0,
     stop: float = 180,
     num_iterations: int = 1,
@@ -739,7 +740,7 @@ def tomo_1d_step_scan(
     exposure_time: float,
     acquire_period: float | None = None,
     images_to_average: int = 1,
-    filter_type: NDProcessFilterType = NDProcessFilterType.AVERAGE,
+    filter_type: NDProcessFilterType = DEFAULT_FILTER_TYPE,
     start: float = 0,
     stop: float = 180,
     use_shutter: bool = True,
@@ -868,7 +869,7 @@ def tomo_2d_step_scan(
     exposure_time: float,
     acquire_period: float | None = None,
     images_to_average: int = 1,
-    filter_type: NDProcessFilterType = NDProcessFilterType.AVERAGE,
+    filter_type: NDProcessFilterType = DEFAULT_FILTER_TYPE,
     start: float = 0,
     stop: float = 180,
     use_shutter: bool = True,

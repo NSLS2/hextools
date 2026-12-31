@@ -10,7 +10,11 @@ from ophyd_async.fastcs.panda import HDFPanda
 
 from hextools.detectors import FRAME_PERIOD_MARGIN, PhantomDetector
 from hextools.detectors.perkin_elmer import PerkinElmerDetector
-from hextools.detectors.utils import enable_preview_mode, set_proc_filter_type
+from hextools.detectors.utils import (
+    DEFAULT_FILTER_TYPE,
+    enable_preview_mode,
+    set_proc_filter_type,
+)
 from hextools.photon_delivery_system import Shutter
 from hextools.photon_delivery_system.shutter import (
     ensure_shutter_closed,
@@ -28,7 +32,7 @@ def take_radiograph(
     external_trigger: bool = True,
     time_gap: float = 0.0,
     images_to_average: int = 1,
-    filter_type: NDProcessFilterType = NDProcessFilterType.AVERAGE,
+    filter_type: NDProcessFilterType = DEFAULT_FILTER_TYPE,
     sample_name: str | None = None,
     description: str | None = None,
     use_shutter: bool = True,

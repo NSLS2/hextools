@@ -1,6 +1,7 @@
 """Names the startup profile gives operators at the IPython prompt."""
 
 import ast
+import inspect
 from pathlib import Path
 
 import pytest
@@ -40,3 +41,24 @@ def _profile_import_namespace() -> dict:
 @pytest.mark.parametrize("name", OPERATOR_NAMES)
 def test_profile_imports_operator_name(name: str):
     assert name in _profile_import_namespace()
+
+
+def test_profile_plan_defaults_are_literals():
+    """The Queue Server opens no environment if a plan default is not a literal."""
+    plans = {
+        name: obj
+        for name, obj in _profile_import_namespace().items()
+        if inspect.isgeneratorfunction(obj)
+    }
+    assert "tomo_flyscan" in plans
+
+    not_literal = []
+    for name, plan in plans.items():
+        for param in inspect.signature(plan).parameters.values():
+            if param.default is inspect.Parameter.empty:
+                continue
+            try:
+                ast.literal_eval(repr(param.default))
+            except (SyntaxError, ValueError):
+                not_literal.append(f"{name}({param.name}={param.default!r})")
+    assert not_literal == []
