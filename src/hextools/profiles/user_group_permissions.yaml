@@ -1,0 +1,27 @@
+# Queue server user group permissions for the collection profile.
+# Patterns starting with ":" are regular expressions; see
+# https://blueskyproject.io/bluesky-queueserver/plan_annotation.html
+user_groups:
+  root:  # Filters plans, devices and functions for all groups
+    allowed_plans:
+      - null  # Allow all
+    forbidden_plans:
+      - ":^_"  # Private plans
+    allowed_devices:
+      - null  # Allow all
+    forbidden_devices:
+      - ":^_:?.*"  # Private devices
+      - ":_shutter$:?.*"  # Exclude PPS shutters from the queue
+    allowed_functions:
+      - null  # Allow all
+    forbidden_functions:
+      - ":^_"  # Private functions
+  primary:  # Beamline staff
+    allowed_plans:
+      - null  # All plans that pass root
+    forbidden_plans: []
+    allowed_devices:
+      - ":?.*:depth=5"  # All devices and subdevices up to depth 5
+    forbidden_devices: []
+    allowed_functions: []  # No function execution
+    forbidden_functions: []

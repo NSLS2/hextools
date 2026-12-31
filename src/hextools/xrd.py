@@ -21,7 +21,7 @@ from ophyd_async.epics.motor import Motor as AsyncEpicsMotor
 from ophyd_async.sim import SimMotor
 
 from hextools.detectors.perkin_elmer import PerkinElmerDetector
-from hextools.detectors.utils import enable_preview_mode
+from hextools.detectors.utils import DEFAULT_FILTER_TYPE, enable_preview_mode
 from hextools.motors import DiffractionTable
 from hextools.photon_delivery_system.shutter import (
     Shutter,
@@ -82,7 +82,7 @@ def dark_reference(
     exposure_time: float,
     imgs_to_average: int,
     frames_to_wait: int = 20,
-    filter_type: NDProcessFilterType = NDProcessFilterType.AVERAGE,
+    filter_type: NDProcessFilterType = DEFAULT_FILTER_TYPE,
     photon_shutter: Shutter | None = None,
 ) -> MsgGenerator[None]:
     """Take a dark reference reading with a given exposure time.
@@ -122,7 +122,10 @@ def dark_reference(
 
         tiff_plugin = det.get_plugin("tiff", NDPluginFileIO)
         yield from bps.mv(
-            proc_plugin.enable_background, False, proc_plugin.filter_type, filter_type
+            proc_plugin.enable_background,
+            False,
+            proc_plugin.filter_type,
+            NDProcessFilterType(filter_type),
         )
 
         yield from bps.prepare(
@@ -197,7 +200,7 @@ def xrd_scan_nd(
     exposure_time: float,
     *args,
     images_to_average: int = 1,
-    filter_type: NDProcessFilterType = NDProcessFilterType.AVERAGE,
+    filter_type: NDProcessFilterType = DEFAULT_FILTER_TYPE,
     num_iterations: int = 1,
     sleep_time: float = 0.0,
     use_shutter: bool = True,
@@ -254,7 +257,7 @@ def xrd_scan_nd(
             yield from ensure_shutter_open(photon_shutter, allow_actuation=True)
 
         proc_plugin = detector.get_plugin("proc", NDProcessIO)
-        yield from bps.mv(proc_plugin.filter_type, filter_type)
+        yield from bps.mv(proc_plugin.filter_type, NDProcessFilterType(filter_type))
 
         yield from _change_exposure_time(detector, exposure_time)
         yield from _use_cb_plugin_as_img_source(detector)
@@ -313,7 +316,7 @@ def xrd_scan_2d(
     inner_stop: float,
     inner_num_points: int,
     images_to_average: int = 1,
-    filter_type: NDProcessFilterType = NDProcessFilterType.AVERAGE,
+    filter_type: NDProcessFilterType = DEFAULT_FILTER_TYPE,
     num_iterations: int = 1,
     sleep_time: float = 0.0,
     use_shutter: bool = True,
@@ -399,7 +402,7 @@ def xrd_scan(
     stop: float,
     num_points: int,
     images_to_average: int = 1,
-    filter_type: NDProcessFilterType = NDProcessFilterType.AVERAGE,
+    filter_type: NDProcessFilterType = DEFAULT_FILTER_TYPE,
     num_iterations: int = 1,
     sleep_time: float = 0.0,
     use_shutter: bool = True,
@@ -474,7 +477,7 @@ def xrd_calibration(
     gap: float = 200.0,
     start_position: float | None = None,
     images_to_average: int = 1,
-    filter_type: NDProcessFilterType = NDProcessFilterType.AVERAGE,
+    filter_type: NDProcessFilterType = DEFAULT_FILTER_TYPE,
     use_shutter: bool = True,
     fe_shutter: Shutter | None = None,
     photon_shutter: Shutter | None = None,

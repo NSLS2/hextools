@@ -2,6 +2,7 @@
 
 import logging
 from collections.abc import Sequence
+from typing import cast
 
 import bluesky.plan_stubs as bps
 from ophyd_async.core import EnableDisable, OnOff
@@ -27,6 +28,10 @@ from hextools.detectors.perkin_elmer import PerkinElmerDetector
 from hextools.detectors.phantom import PhantomDetector
 
 logger = logging.getLogger("hextools")
+
+# Default for the plans' filter_type. A plain string at run time: the Queue Server
+# refuses to open its environment if a plan's default is not a Python literal.
+DEFAULT_FILTER_TYPE = cast(NDProcessFilterType, NDProcessFilterType.AVERAGE.value)
 
 _KINETIX_MAX_SENSOR_SIZE = 3200
 _KINETIX_VALID_BINNING = {1, 2, 4}

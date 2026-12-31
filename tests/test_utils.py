@@ -1,3 +1,4 @@
+import sys
 from types import SimpleNamespace
 from typing import Any
 
@@ -95,6 +96,27 @@ def test_get_obj_from_ipython_ns(monkeypatch):
 
     result_none = get_obj_from_ipython_ns("non_existent_var", int)
     assert result_none is None
+
+
+def test_get_obj_falls_back_to_queue_server_namespace(monkeypatch):
+    monkeypatch.setattr("hextools.utils.get_ipython", lambda: None)
+    monkeypatch.setitem(
+        sys.modules,
+        "bluesky_queueserver.manager.profile_tools",
+        SimpleNamespace(global_user_namespace=SimpleNamespace(user_ns={"my_var": 42})),
+    )
+
+    assert get_obj_from_ipython_ns("my_var", int) == 42
+    assert get_obj_from_ipython_ns("my_var", str) is None
+
+
+def test_get_obj_without_ipython_or_queue_server(monkeypatch):
+    monkeypatch.setattr("hextools.utils.get_ipython", lambda: None)
+    monkeypatch.delitem(
+        sys.modules, "bluesky_queueserver.manager.profile_tools", raising=False
+    )
+
+    assert get_obj_from_ipython_ns("my_var", int) is None
 
 
 @pytest.fixture
