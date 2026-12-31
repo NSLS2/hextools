@@ -28,8 +28,23 @@ from .path_providers import (
 NSVarT = TypeVar("NSVarT")
 
 
+def _get_user_ns() -> MutableMapping[str, Any]:
+    """Return the profile's namespace, in IPython or in a Queue Server worker."""
+    ipython = get_ipython()
+    if ipython is not None:
+        return ipython.user_ns
+    # The Queue Server is not a dependency, but its worker has imported this module.
+    profile_tools = sys.modules.get("bluesky_queueserver.manager.profile_tools")
+    if profile_tools is not None:
+        return profile_tools.global_user_namespace.user_ns
+    return {}
+
+
 def get_obj_from_ipython_ns(var_name: str, var_type: type[NSVarT]) -> NSVarT | None:
     """Get an obj from the IPython ns if it exists and is of the correct type.
+
+    In a Queue Server worker, which runs without IPython, the worker's namespace is
+    used instead.
 
     var_name : str
         The name of the variable to retrieve from the IPython namespace.
@@ -42,12 +57,8 @@ def get_obj_from_ipython_ns(var_name: str, var_type: type[NSVarT]) -> NSVarT | N
         The object from the IPython namespace if it exists and is of the correct
         type, otherwise None.
     """
-    ipython = get_ipython()
-    if ipython is not None:
-        obj = ipython.user_ns.get(var_name)
-        if isinstance(obj, var_type):
-            return obj
-    return None
+    obj = _get_user_ns().get(var_name)
+    return obj if isinstance(obj, var_type) else None
 
 
 def ensure_available(var_type: type[NSVarT], **kwargs: NSVarT | None) -> NSVarT:
